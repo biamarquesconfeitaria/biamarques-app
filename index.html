@@ -538,7 +538,8 @@ function vPedidos(){
   if(filtroPed==='entregue'||filtroPed==='todos')arr=arr.slice().reverse();
   const chips=Object.entries(F).map(([k,[t]])=>`<button data-filtro="${k}" aria-pressed="${k===filtroPed}">${t}</button>`).join('');
   return`<header class="top"><h1>Pedidos</h1></header>
-  <div class="filters">${chips}</div>
+  ${avisoRascunho()}
+  <div class="filters" style="margin-top:12px">${chips}</div>
   <div class="section" style="margin-top:14px">${arr.length?`<div class="list">${arr.map(pedidoItem).join('')}</div>`:`<div class="empty"><strong>Nada por aqui</strong>${ps.length?'Nenhum pedido neste filtro.':'Anote sua primeira encomenda: cliente, data, sabor e valor.'}</div>`}</div>
   <button class="btn primary fab" data-act="novoPed">+ Novo pedido</button>`;
 }
@@ -640,7 +641,7 @@ function openSheet(title,body,layer=1){
   root.querySelector('.scrim').addEventListener('click',e=>{if(e.target===e.currentTarget)closeSheet(layer)});
   return root.querySelector('.sheet');
 }
-function closeSheet(layer=1){sheetRoot(layer).innerHTML='';if(!document.querySelector('.scrim'))document.body.style.overflow=''}
+function closeSheet(layer=1){const eraPed=!!sheetRoot(layer).querySelector('#fPed');if(eraPed)guardarRascunho();sheetRoot(layer).innerHTML='';if(!document.querySelector('.scrim'))document.body.style.overflow='';if(eraPed)setTimeout(render,0)}
 function armDelete(btn,fn){
   if(btn.classList.contains('armed')){fn();return}
   btn.classList.add('armed');const o=btn.textContent;btn.textContent='Toque de novo para excluir';
@@ -888,14 +889,16 @@ function avisosPedido(d){
   if(d.hora&&d.entrega){const dt=parseD(d.entrega);if(dt){const dom=dt.getDay()===0;const fx=parseFaixa(dom?S.cfg.horarioDom:S.cfg.horarioSem);if(fx&&(d.hora<fx[0]||d.hora>fx[1]))out.push(`Fora do horário de retirada (${dom?'domingo':'segunda a sábado'}: ${dom?S.cfg.horarioDom:S.cfg.horarioSem}).`)}}
   return out;
 }
-function formPed(id,prefill){
+function formPed(id,prefill,optsP){optsP=optsP||{};
   const base={linkPag:'',cliente:'',telefone:'',entrega:isoD(new Date(Date.now()+3*864e5)),hora:'',retirada:'local',tamanhoId:'',valorBolo:'',massaId:'',recheioIds:[],coberturaId:'',topper:false,topperId:'',adicEspecial:'',decoracoes:[],horas:'',embalagem:'',extras:'',valor:'',sinal:'',status:'orcamento',descricao:'',obs:''};
   const p={...base,...(id?S.ped[id]:{}),...(prefill||{})};
   const st={retirada:p.retirada||'local',tamanhoId:p.tamanhoId||'',massaId:p.massaId||'',recheioIds:Array.isArray(p.recheioIds)?p.recheioIds.slice():[],coberturaId:p.coberturaId||'',topper:!!p.topper,topperId:p.topperId||'',decoracoes:Array.isArray(p.decoracoes)?p.decoracoes.slice():[]};
   let autoValor=!id||!num(p.valor);
   let autoAdic=p.adicEspecial===''||p.adicEspecial==null;
   const fdt=iso=>{const d=new Date(iso);return isNaN(d)?'':`${pad(d.getDate())}/${pad(d.getMonth()+1)} às ${pad(d.getHours())}h${pad(d.getMinutes())}`};
+  const rascV=!prefill?lerRascunho():null,temRasc=rascV&&(rascV.id||'')===(id||'');
   const sh=openSheet(id?'Pedido':'Novo pedido',`<form class="f" id="fPed">
+    ${temRasc?`<div class="note warn" style="display:flex;flex-direction:column;gap:8px"><span>Tem um rascunho ${id?'com alterações não salvas deste pedido':`de pedido${rascV.dados.cliente?' de <b>'+esc(rascV.dados.cliente)+'</b>':''}`} (${esc(horaRasc(rascV.em))}).</span><button class="btn primary" type="button" data-recrasc>Recuperar o rascunho</button></div>`:''}
     ${p.aceite?`<div class="note" style="border:1px solid var(--good)"><b style="color:var(--good)">Aceito pelo cliente</b> em ${fdt(p.aceite.data)}: ${esc(p.aceite.nome)}${p.aceite.whats?' · '+esc(p.aceite.whats):''}.${p.status==='orcamento'?' Quando o sinal cair, toque em “Registrar pagamento” e o pedido passa para Confirmado.':''}</div>`:p.linkVistoEm?`<div class="note">O cliente abriu o link do pedido em ${fdt(p.linkVistoEm)}.</div>`:''}
     <div class="field"><label for="pCli">Nome do cliente</label><input id="pCli" name="cliente" required value="${esc(p.cliente)}" placeholder="Nome" autocomplete="off"></div>
     <div class="field"><label for="pTel">WhatsApp</label><input id="pTel" name="telefone" type="tel" inputmode="tel" value="${esc(p.telefone)}" placeholder="(19) 98888-7777"></div>
@@ -940,6 +943,7 @@ function formPed(id,prefill){
     ${id?`<h3 class="sub">Fotos do bolo pronto</h3><div class="field" data-galped></div><button class="btn" type="button" id="pPost">Criar post para o Instagram</button>`:''}
     <div class="field"><label for="pStatus">Situação</label><select id="pStatus" name="status">${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${k===p.status?'selected':''}>${v.t}</option>`).join('')}</select></div>
     <div class="field"><label for="pObs">Anotações</label><textarea id="pObs" name="obs" placeholder="Alergias, quem vai retirar…">${esc(p.obs)}</textarea></div>
+    <small class="muted" data-rascst style="text-align:center">O rascunho se salva sozinho enquanto você preenche.</small>
     <div class="actions"><button class="btn primary" type="submit">Salvar pedido</button><button class="btn" type="button" id="pZap">Enviar via WhatsApp</button>${id?'<button class="btn" type="button" id="pDup">Duplicar</button>':''}${id&&p.status==='entregue'?`<button class="btn" type="button" id="pAval">${p.avaliacaoPedidaEm?'Pedir avaliação de novo':'Enviar para o cliente avaliar'}</button>`:''}${id?'<button class="btn danger" type="button" id="pDel">Excluir pedido</button>':''}</div>
   </form>`);
   const f=sh.querySelector('form');
@@ -1045,7 +1049,11 @@ function formPed(id,prefill){
     closeSheet();setTimeout(()=>{formPed(null,c);toast('Cópia do pedido: confira a data e o cliente e toque em Salvar')},60)});
   const avb=sh.querySelector('#pAval');if(avb)avb.addEventListener('click',()=>pedirAvaliacao(id));
   const gp=sh.querySelector('[data-galped]');if(gp)galeriaPedido(gp,id);
-  pedAberto={id,read,nome:()=>f.cliente.value.trim()};
+  pedAberto={id,read,nome:()=>f.cliente.value.trim(),base:optsP.deRascunho?'':snapPed(read())};
+  // salva o rascunho sozinho, 1 segundo depois de cada mudança
+  let tRasc=null;const autoRasc=()=>{clearTimeout(tRasc);tRasc=setTimeout(()=>{if(!document.getElementById('fPed'))return;const ok=guardarRascunho();const st=sh.querySelector('[data-rascst]');if(st&&ok){const d=new Date();st.textContent=`✓ Rascunho salvo às ${pad(d.getHours())}h${pad(d.getMinutes())}. Toque em “Salvar pedido” para gravar de vez.`}},1000)};
+  f.addEventListener('input',autoRasc);f.addEventListener('change',autoRasc);sh.addEventListener('click',e=>{if(e.target.closest('[data-recrasc]')){const r=lerRascunho();if(r){closeSheet();setTimeout(()=>formPed(r.id||null,r.dados,{deRascunho:true}),60)}return}if(e.target.closest('.pill'))autoRasc()});
+  if(typeof MutationObserver!=='undefined'&&boxOutros)new MutationObserver(autoRasc).observe(boxOutros,{childList:true});
   const cl=sh.querySelector('#pCriarLink');if(cl)cl.addEventListener('click',e=>{
     if(!opCartao().url){e.preventDefault();escolherOperadora(()=>{cl.href=opCartao().url;cl.textContent=`Criar link na ${opCartao().nome} ›`;sh.querySelector('#pLinkDica').textContent='O valor a cobrar já fica copiado. Crie o link, copie e volte aqui para colar.'});return}
     const d=read(),v=num(d.valor),pago=totalPago({...d,pagamentos:(id&&S.ped[id]&&S.ped[id].pagamentos)||[]});const cobrar=v?(pago>0?Math.max(0,v-pago):Math.round(v*num(S.cfg.sinalPct)/100*100)/100):0;
@@ -1987,10 +1995,15 @@ function escolherOperadora(feito){
     await saveCfg({operadora:k,operadoraNome:k==='outra'?f.nome.value.trim():'',operadoraUrl:k==='outra'?u:''});closeSheet(2);toast('Operadora salva');if(feito)feito()});
 }
 let pedAberto=null;const RASC_KEY='bia-rascunho-pedido';
-function guardarRascunho(){if(!pedAberto||!document.getElementById('fPed'))return;try{const d=pedAberto.read();if(!d.cliente&&!d.tamanhoId&&!d.descricao)return;localStorage.setItem(RASC_KEY,JSON.stringify({id:pedAberto.id||'',dados:d,em:Date.now()}))}catch(e){}}
+const snapPed=d=>JSON.stringify(Object.assign({},d,{criado:''}));
+// rascunho automático do pedido (neste aparelho): só grava se algo mudou desde que o pedido foi aberto
+function guardarRascunho(){if(!pedAberto||!document.getElementById('fPed'))return false;try{const d=pedAberto.read();const j=snapPed(d);
+  if(j===pedAberto.base||(!d.cliente&&!d.tamanhoId&&!d.descricao)){const r=lerRascunho();if(r&&(r.id||'')===(pedAberto.id||''))localStorage.removeItem(RASC_KEY);return false}
+  localStorage.setItem(RASC_KEY,JSON.stringify({id:pedAberto.id||'',dados:d,em:Date.now()}));return true}catch(e){return false}}
 function limparRascunho(){try{localStorage.removeItem(RASC_KEY)}catch(e){}pedAberto=null}
+const horaRasc=t=>{const d=new Date(t),h=new Date();return(d.toDateString()===h.toDateString()?'hoje':`${pad(d.getDate())}/${pad(d.getMonth()+1)}`)+` às ${pad(d.getHours())}h${pad(d.getMinutes())}`};
 function lerRascunho(){try{const r=JSON.parse(localStorage.getItem(RASC_KEY)||'null');if(!r||Date.now()-r.em>12*3600e3)return null;if(r.id&&!S.ped[r.id])r.id='';return r}catch(e){return null}}
-function avisoRascunho(){const r=lerRascunho();if(!r||document.getElementById('fPed'))return'';return`<div class="note warn" style="margin-top:12px;display:flex;flex-direction:column;gap:8px"><span>Você estava fazendo o pedido de <b>${esc(r.dados.cliente||'um cliente')}</b> e saiu do app.</span><div class="grid2"><button class="btn primary" data-act="rascContinuar">Continuar o pedido</button><button class="btn" data-act="rascDescartar">Descartar</button></div></div>`}
+function avisoRascunho(){const r=lerRascunho();if(!r||document.getElementById('fPed'))return'';return`<div class="note warn" style="margin-top:12px;display:flex;flex-direction:column;gap:8px"><span>Rascunho de ${esc(horaRasc(r.em))}: ${r.id?'alterações no pedido':'pedido novo'} de <b>${esc(r.dados.cliente||'um cliente')}</b> que ainda não ${r.id?'foram salvas':'foi salvo'}.</span><div class="grid2"><button class="btn primary" data-act="rascContinuar">Continuar o pedido</button><button class="btn" data-act="rascDescartar">Descartar</button></div></div>`}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')guardarRascunho()});
 
 /* ---------- pagamentos e recibo ---------- */
@@ -3000,7 +3013,7 @@ document.addEventListener('click',e=>{
   const a=t.dataset.act;
   if(a==='fechar')return closeSheet(+t.dataset.layer||1);
   if(a==='mais'){e.preventDefault();return abrirMais()}
-  if(a==='rascContinuar'){const r=lerRascunho();if(r)formPed(r.id||null,r.dados);return}
+  if(a==='rascContinuar'){const r=lerRascunho();if(r)formPed(r.id||null,r.dados,{deRascunho:true});return}
   if(a==='rascDescartar'){limparRascunho();return render()}
   if(a==='opCartao')return escolherOperadora();
   if(a==='finCsv')return finCsv();

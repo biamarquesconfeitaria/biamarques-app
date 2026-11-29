@@ -113,7 +113,8 @@ Sirva a pasta com qualquer servidor estático (ex.: `npx serve .`). Para trazer 
 
 - Ajustes → "Operadora do cartão" (`escolherOperadora`, `cfg.operadora`: `OPERADORAS` InfinitePay/Mercado Pago/PagBank ou outra com `operadoraNome`/`operadoraUrl`). `opCartao()` dá nome e endereço.
 - No pedido, embaixo do "Link de pagamento (cartão)": "Criar link na <operadora>" abre o site/app (InfinitePay: `app.infinitepay.io/link-de-pagamento`) e copia o valor a cobrar (sinal, ou o que falta se já pagou), no formato "65,00"; "Colar link" lê a área de transferência e põe o primeiro https:// no campo.
-- Rascunho do pedido (`guardarRascunho`, chave `bia-rascunho-pedido` no localStorage): gravado ao tocar "Criar link" e quando o app vai para segundo plano com o pedido aberto (`visibilitychange`). Se o celular fechar o app, o Início mostra "Continuar o pedido" (`avisoRascunho`, vale 12 h; `formPed(id, dados)` junta o rascunho ao pedido salvo). Salvar o pedido apaga o rascunho.
+- Rascunho automático do pedido (`guardarRascunho`, chave `bia-rascunho-pedido` no localStorage, um por aparelho): grava 1 s depois de cada mudança no formulário (`autoRasc`, inclusive pílulas e outros bolos), ao fechar a folha, ao tocar "Criar link" e quando o app vai para segundo plano. Só grava se o pedido mudou desde que foi aberto (`snapPed`, ignora `criado`). O formulário mostra "✓ Rascunho salvo às…".
+- Início e Pedidos mostram "Continuar o pedido" / "Descartar" (`avisoRascunho`, vale 12 h). Abrir o mesmo pedido (ou um pedido novo, se o rascunho é de pedido novo) mostra "Recuperar o rascunho". `formPed(id, dados, {deRascunho:true})` junta o rascunho ao pedido salvo. Salvar ou excluir o pedido apaga o rascunho.
 
 ## Pagamento no orçamento (PDF e imagem)
 
