@@ -616,6 +616,7 @@ function vAjustes(){
     </div>
     <div class="field"><label for="cPag">Formas de pagamento</label><textarea id="cPag" name="pagamento">${esc(c.pagamento)}</textarea></div>
     <div class="field"><label for="cDeco">Decoração (texto do cardápio)</label><textarea id="cDeco" name="decoracaoTxt">${esc(c.decoracaoTxt)}</textarea></div>
+    <div class="field"><label for="cInfCorte">Pagamento no cardápio de bolos de corte</label><textarea id="cInfCorte" name="infosCorte" style="min-height:90px">${esc(c.infosCorte!=null?c.infosCorte:INFOS_CORTE_PADRAO)}</textarea><small>Uma linha por informação. Aparece no quadro do cardápio de corte.</small></div>
     <div class="field"><label for="cInfos">Informações importantes</label><textarea id="cInfos" name="infos" style="min-height:220px">${esc(c.infos)}</textarea><small>Uma informação por linha. Aparecem no cardápio.</small></div>
     <button class="btn primary block" type="submit">Salvar ajustes</button>
   </form>
@@ -728,7 +729,20 @@ function formRec(id){
 /* partes do bolo */
 const TIPOS={tamanho:{t:'Tamanho',pl:'Tamanhos',add:'Adicionar tamanho',ex:'Ex.: Bolo P'},massa:{t:'Massa',pl:'Massas',add:'Adicionar massa',ex:'Ex.: Massa branca'},recheio:{t:'Recheio',pl:'Recheios',add:'Adicionar recheio',ex:'Ex.: Brigadeiro'},cobertura:{t:'Cobertura',pl:'Coberturas',add:'Adicionar cobertura',ex:'Ex.: Chantilly'},topper:{t:'Topper',pl:'Toppers',add:'Adicionar topper',ex:'Ex.: Topper 3D'}};
 const compsDe=tipo=>Object.entries(S.comp).filter(([,c])=>c.tipo===tipo).map(([id,c])=>({id,...c})).sort(tipo==='tamanho'?((a,b)=>(a.consultar?1:0)-(b.consultar?1:0)||num(a.preco)-num(b.preco)):tipo==='topper'?((a,b)=>num(a.preco)-num(b.preco)):tipo==='recheio'?((a,b)=>(a.especial?1:0)-(b.especial?1:0)||(a.nome||'').localeCompare(b.nome||'')):((a,b)=>(a.nome||'').localeCompare(b.nome||'')));
-const precoTam=t=>t.consultar?'Consultar valor':brl(t.preco);
+const precoTam=t=>t.consultar?'Consultar valor':brl(t.preco)+(t.porUnidade?' cada':'');
+// dois cardápios: bolos decorados (padrão) e bolos de corte (forma quadrada); fatia embalada é vendida por unidade
+const LINHAS={decorado:'Bolos decorados',corte:'Bolos de corte'};
+const linhaTam=t=>t&&t.linha==='corte'?'corte':'decorado';
+const tamsDe=l=>compsDe('tamanho').filter(t=>linhaTam(t)===l);
+const tagCorte=c=>linhaTam(c)==='corte'?' <small class="tag">corte</small>':'';
+const INFOS_CORTE_PADRAO='O pedido só é feito mediante um pagamento à vista de 50% do valor.\nAceitamos transferências, Pix e cartão de crédito (2x).';
+const infosCorte=()=>String(S.cfg.infosCorte!=null?S.cfg.infosCorte:INFOS_CORTE_PADRAO).split('\n').map(x=>x.replace(/^[-•\s]+/,'').trim()).filter(Boolean);
+async function criarCardapioCorte(){
+  const base=[['Bolo de corte P',30,150],['Bolo de corte M',50,190],['Bolo de corte G',70,250],['Bolo de corte GG',100,350]];
+  for(const [n,f,pr] of base)await save('comp',null,{tipo:'tamanho',linha:'corte',formato:'quadrado',nome:n,fatias:f,preco:pr,consultar:false,pesoKg:Math.round(f*gFatia()/100)/10,adicEspecial:0,embItens:[]});
+  await save('comp',null,{tipo:'tamanho',linha:'corte',porUnidade:true,nome:'Fatia embalada (marmitinha)',fatias:1,preco:6,consultar:false,pesoKg:Math.round(gFatia())/1000,adicEspecial:0,embItens:[]});
+  toast('Cardápio de corte criado. Confira os preços.');
+}
 function custoLote(c,IM){IM=IM||S.ing;let t=0;(c.itens||[]).forEach(it=>{const g=IM[it.ingId];if(g&&num(g.qtd))t+=num(g.preco)/num(g.qtd)*num(it.qtd)});return t}
 function custoKgComp(c,IM){if(!c)return 0;if(c.modo==='manual')return num(c.custoKg);const kg=num(c.rendeKg);return kg?custoLote(c,IM)/kg:0}
 const nomeComp=id=>(S.comp[id]&&S.comp[id].nome)||'';
@@ -757,13 +771,13 @@ function calcUm(d){
   const m=S.comp[d.massaId],cob=S.comp[d.coberturaId];
   const recs=(d.recheioIds||[]).map(id=>S.comp[id]).filter(Boolean);
   const consultar=!!(tam&&tam.consultar);
-  const base=tam?(consultar?num(d.valorBolo):num(tam.preco)):0;
+  const base=tam?(consultar?num(d.valorBolo):num(tam.preco)*(tam.porUnidade?Math.max(1,Math.round(num(d.qtdUn))||1):1)):0;
   const temEsp=recs.some(c=>c.especial);
   const adic=temEsp?num(d.adicEspecial):0;
   const top=d.topper&&S.comp[d.topperId]?num(S.comp[d.topperId].preco):0;
   const deco=num(d.extras);
   const total=Math.round((base+adic+top+deco)*100)/100;
-  const peso=tam?num(tam.pesoKg):0;
+  const peso=tam?num(tam.pesoKg)*(tam.porUnidade?Math.max(1,Math.round(num(d.qtdUn))||1):1):0;
   const cm=custoKgComp(m)*peso,cr=recs.length?recs.reduce((t,c)=>t+custoKgComp(c),0)/recs.length*peso:0,cc=custoKgComp(cob)*peso;
   const ing=cm+cr+cc,ind=ing*num(S.cfg.indiretosPct)/100;
   const horas=(d.horas===''||d.horas==null)?peso*num(S.cfg.horasKg):num(d.horas);
@@ -910,6 +924,7 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
     <div class="field"><span class="lbl">Como o cliente vai buscar?</span><div class="pills" data-grp="retirada"></div></div>
     <h3 class="sub">Sobre o bolo</h3>
     <div class="field"><span class="lbl">Tamanho</span><div class="pills" data-grp="tamanho"></div></div>
+    <div class="field" data-box="qtdUn" hidden><label for="pQU">Quantas unidades?</label><input id="pQU" name="qtdUn" inputmode="numeric" value="${inVal(p.qtdUn||1)}" placeholder="1"><small>Este item é vendido por unidade (ex.: fatia embalada).</small></div>
     <div class="field" data-box="valorBolo" hidden><label for="pVB">Valor do bolo (R$)</label><input id="pVB" name="valorBolo" inputmode="decimal" value="${inVal(p.valorBolo)}" placeholder="0,00"><small>Este tamanho é sob consulta: digite o valor combinado.</small></div>
     <div class="field"><span class="lbl">Massa (escolha 1)</span><div class="pills" data-grp="massa"></div></div>
     <div class="field"><span class="lbl">Recheios (até 2)</span><div class="pills" data-grp="recheio"></div></div>
@@ -970,7 +985,7 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
   const drawPills=()=>{
     const g=k=>sh.querySelector(`[data-grp="${k}"]`);
     g('retirada').innerHTML=pill('retirada','local','Retirada no local',st.retirada==='local')+pill('retirada','app','Motorista de aplicativo',st.retirada==='app');
-    g('tamanho').innerHTML=compsDe('tamanho').map(c=>pill('tamanho',c.id,`${esc(c.nome)} <small>${c.fatias?fmt(c.fatias)+' fatias · ':''}${precoTam(c)}</small>`,st.tamanhoId===c.id)).join('')+addPill('tamanho');
+    g('tamanho').innerHTML=compsDe('tamanho').map(c=>pill('tamanho',c.id,`${esc(c.nome)}${tagCorte(c)} <small>${c.fatias&&!c.porUnidade?fmt(c.fatias)+' fatias · ':''}${precoTam(c)}</small>`,st.tamanhoId===c.id)).join('')+addPill('tamanho');
     g('massa').innerHTML=compsDe('massa').map(c=>pill('massa',c.id,esc(c.nome),st.massaId===c.id)).join('')+addPill('massa');
     g('recheio').innerHTML=compsDe('recheio').map(c=>pill('recheio',c.id,`${esc(c.nome)}${c.especial?' <small>★ especial</small>':''}`,st.recheioIds.includes(c.id))).join('')+addPill('recheio');
     g('cobertura').innerHTML=compsDe('cobertura').map(c=>pill('cobertura',c.id,esc(c.nome),st.coberturaId===c.id)).join('')+addPill('cobertura');
@@ -982,7 +997,8 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
   const read=()=>{const t=S.comp[st.tamanhoId];return{cliente:f.cliente.value.trim(),telefone:f.telefone.value.trim(),entrega:f.entrega.value,hora:f.hora.value,retirada:st.retirada,
     tamanhoId:st.tamanhoId,valorBolo:num(f.valorBolo.value),massaId:st.massaId,recheioIds:st.recheioIds.slice(),coberturaId:st.coberturaId,topper:st.topper,topperId:st.topper?st.topperId:'',
     adicEspecial:f.adicEspecial.value.trim()===''?'':num(f.adicEspecial.value),decoracoes:st.decoracoes.slice(),cardapioId:p.cardapioId||'',
-    bolo:{tamanho:t?t.nome:'',fatias:t?num(t.fatias):0,massa:nomeComp(st.massaId),recheios:st.recheioIds.map(nomeComp).filter(Boolean),cobertura:nomeComp(st.coberturaId),topper:st.topper?nomeComp(st.topperId):'',decoracoes:st.decoracoes.slice()},
+    qtdUn:t&&t.porUnidade?Math.max(1,Math.round(num(f.qtdUn.value))||1):'',
+    bolo:{tamanho:t?(t.porUnidade?`${t.nome} × ${Math.max(1,Math.round(num(f.qtdUn.value))||1)}`:t.nome):'',fatias:t?(t.porUnidade?Math.max(1,Math.round(num(f.qtdUn.value))||1):num(t.fatias)):0,massa:nomeComp(st.massaId),recheios:st.recheioIds.map(nomeComp).filter(Boolean),cobertura:nomeComp(st.coberturaId),topper:st.topper?nomeComp(st.topperId):'',decoracoes:st.decoracoes.slice()},
     descricao:f.descricao.value.trim(),horas:f.horas.value.trim()===''?'':num(f.horas.value),embalagem:f.embalagem.value.trim()===''?'':num(f.embalagem.value),extras:num(f.extras.value),
     outrosBolos:outros.map(o=>Object.assign({},o)),valor:num(f.valor.value),sinal:num(f.sinal.value),pagamentos:(id&&S.ped[id]&&S.ped[id].pagamentos)||p.pagamentos||[],fotos:(id&&S.ped[id]&&S.ped[id].fotos)||p.fotos||[],linkPag:f.linkPag.value.trim(),linkToken:(id&&S.ped[id]&&S.ped[id].linkToken)||p.linkToken||'',aceite:(id&&S.ped[id]&&S.ped[id].aceite)||null,linkVistoEm:(id&&S.ped[id]&&S.ped[id].linkVistoEm)||'',status:f.status.value,obs:f.obs.value.trim(),criado:p.criado||new Date().toISOString()}};
   const upd=()=>{
@@ -990,13 +1006,14 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
     if(c.temEsp&&autoAdic&&c.tam&&num(c.tam.adicEspecial)){f.adicEspecial.value=inVal(num(c.tam.adicEspecial));c=calcPedido(read())}
     const d=read();
     sh.querySelector('[data-box="valorBolo"]').hidden=!c.consultar;
+    sh.querySelector('[data-box="qtdUn"]').hidden=!(c.tam&&c.tam.porUnidade);
     sh.querySelector('[data-box="adic"]').hidden=!c.temEsp;
     const r=(a,b,cls='')=>`<div class="r ${cls}"><span>${a}</span><span>${b}</span></div>`;
     const box=sh.querySelector('#pCalc');
     if(!c.tam)box.innerHTML='<span class="muted">Escolha o tamanho para ver o valor.</span>';
     else if(!c.ok)box.innerHTML=`<span class="muted">${esc(c.tam.nome)} é sob consulta: digite o valor do bolo acima.</span>`;
     else{
-      box.innerHTML=r(`${esc(c.tam.nome)}${c.tam.fatias?` · ${fmt(c.tam.fatias)} fatias`:''}`,brl(c.base))+(c.adic?r('Recheio especial',`+ ${brl(c.adic)}`):'')+(c.top?r(`Topo de bolo · ${esc(nomeComp(st.topperId))}`,`+ ${brl(c.top)}`):'')+(c.deco?r(`Decoração${st.decoracoes.length?' · '+esc(st.decoracoes.join(', ')):' e extras'}`,`+ ${brl(c.deco)}`):'')
+      box.innerHTML=r(`${esc(c.tam.nome)}${c.tam.porUnidade?` × ${Math.max(1,Math.round(num(d.qtdUn))||1)}`:c.tam.fatias?` · ${fmt(c.tam.fatias)} fatias`:''}`,brl(c.base))+(c.adic?r('Recheio especial',`+ ${brl(c.adic)}`):'')+(c.top?r(`Topo de bolo · ${esc(nomeComp(st.topperId))}`,`+ ${brl(c.top)}`):'')+(c.deco?r(`Decoração${st.decoracoes.length?' · '+esc(st.decoracoes.join(', ')):' e extras'}`,`+ ${brl(c.deco)}`):'')
         +c.outros.map((co,i)=>r(`Bolo ${i+2}${co.tam?' · '+esc(co.tam.nome):''}`,`+ ${brl(co.total)}`)).join('')
         +`<div class="big"><span>${c.outros.length?`Valor dos ${c.outros.length+1} bolos`:'Valor do bolo'}</span><b>${brl(c.total)}</b></div>`
         +(!autoValor&&Math.abs(num(f.valor.value)-c.total)>=0.01?`<button type="button" class="btn ghost" id="pUsar" style="align-self:flex-start;min-height:34px">Usar ${brl(c.total)} no valor total</button>`:'');
@@ -1703,7 +1720,7 @@ function formBoloExtra(o0,onSave,onDel,num2){
     adicEspecial:f.adicEspecial.value.trim()===''?'':num(f.adicEspecial.value),decoracoes:st.decoracoes.slice(),extras:num(f.extras.value),descricao:f.descricao.value.trim(),
     bolo:{tamanho:t?t.nome:'',fatias:t?num(t.fatias):0,massa:nomeComp(st.massaId),recheios:st.recheioIds.map(nomeComp).filter(Boolean),cobertura:nomeComp(st.coberturaId),topper:st.topper?nomeComp(st.topperId):'',decoracoes:st.decoracoes.slice()}}};
   const draw=()=>{const g=k=>sh.querySelector(`[data-xg="${k}"]`);
-    g('tamanho').innerHTML=compsDe('tamanho').map(c=>pl('tamanho',c.id,`${esc(c.nome)} <small>${c.fatias?fmt(c.fatias)+' fatias · ':''}${precoTam(c)}</small>`,st.tamanhoId===c.id)).join('')||'<small class="muted">Cadastre os tamanhos no Cardápio.</small>';
+    g('tamanho').innerHTML=compsDe('tamanho').filter(c=>!c.porUnidade).map(c=>pl('tamanho',c.id,`${esc(c.nome)}${tagCorte(c)} <small>${c.fatias?fmt(c.fatias)+' fatias · ':''}${precoTam(c)}</small>`,st.tamanhoId===c.id)).join('')||'<small class="muted">Cadastre os tamanhos no Cardápio.</small>';
     g('massa').innerHTML=compsDe('massa').map(c=>pl('massa',c.id,esc(c.nome),st.massaId===c.id)).join('');
     g('recheio').innerHTML=compsDe('recheio').map(c=>pl('recheio',c.id,`${esc(c.nome)}${c.especial?' <small>★ especial</small>':''}`,st.recheioIds.indexOf(c.id)>=0)).join('');
     g('cobertura').innerHTML=compsDe('cobertura').map(c=>pl('cobertura',c.id,esc(c.nome),st.coberturaId===c.id)).join('')||'<small class="muted">Sem coberturas cadastradas.</small>';
@@ -2660,35 +2677,47 @@ const getAssets=async()=>{if(!sb)return null;return{
   async upload(blob){const id=`${uid()}.jpg`;const {error}=await sb.storage.from(BUCKET).upload(id,blob,{contentType:'image/jpeg',upsert:false,cacheControl:'31536000'});if(error)throw{code:/size|quota|exceed/i.test(error.message||'')?'quota_exceeded':'upload'};return{id,url:blobUrl(id)}},
   async delete(id){await sb.storage.from(BUCKET).remove([id])}}};
 const getDownloads=async()=>({async save({filename,data}){const b=data instanceof Blob?data:new Blob([data]);const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}});
-let segCard='menu';
+let segCard='decorado';
+const linhaAtual=()=>segCard==='corte'?'corte':'decorado';
 const infosLista=()=>String(S.cfg.infos||'').split('\n').map(x=>x.trim()).filter(Boolean);
 function vCardapio(){
-  const segs=`<div class="filters" style="margin-bottom:14px"><button data-segc="menu" aria-pressed="${segCard==='menu'}">Cardápio</button><button data-segc="fotos" aria-pressed="${segCard==='fotos'}">Fotos de bolos</button></div>`;
-  const head=`<header class="top"><div><div class="eyebrow">Para seus clientes</div><h1>Cardápio</h1></div></header>
-  <button class="btn primary block" data-act="pdfCardapio" style="margin-bottom:10px">Enviar cardápio em PDF</button>
-  <div class="grid2" style="margin-bottom:12px"><button class="btn" data-act="imgCardapio">Gerar imagem</button><button class="btn" data-act="txtCardapio">Copiar texto</button></div>${segs}`;
+  if(segCard==='menu')segCard='decorado';
+  const lin=segCard==='corte'?'corte':'decorado';
+  const segs=`<div class="filters" style="margin-bottom:14px"><button data-segc="decorado" aria-pressed="${segCard==='decorado'}">Bolos decorados</button><button data-segc="corte" aria-pressed="${segCard==='corte'}">Bolos de corte</button><button data-segc="fotos" aria-pressed="${segCard==='fotos'}">Fotos de bolos</button></div>`;
+  const head=`<header class="top"><div><div class="eyebrow">Para seus clientes</div><h1>Cardápio</h1></div></header>${segs}`;
   if(segCard==='fotos')return head+vFotos();
+  const botoes=`<button class="btn primary block" data-act="pdfCardapio" style="margin-bottom:10px">Enviar cardápio de ${lin==='corte'?'bolos de corte':'bolos decorados'} em PDF</button>
+  <div class="grid2" style="margin-bottom:6px"><button class="btn" data-act="imgCardapio">Gerar imagem</button><button class="btn" data-act="txtCardapio">Copiar texto</button></div>`;
   const sec=(t,body,edit)=>`<div class="section" style="margin-top:18px"><div class="row between"><h2>${t}</h2>${edit||''}</div>${body}</div>`;
   const chips=arr=>arr.length?`<div class="chips">${arr.map(x=>`<span class="chip2">${esc(x)}</span>`).join('')}</div>`:'<small class="muted">Nada cadastrado ainda.</small>';
   const ed=k=>`<button class="btn ghost" data-goto="${k}" style="min-height:32px">Editar</button>`;
-  const tams=compsDe('tamanho'),rec=compsDe('recheio');
-  return head
-  +sec('Tamanhos',tams.length?`<div class="list">${tams.map(t=>`<button class="item" data-tam="${esc(t.id)}"><div class="main"><div class="t">${esc(t.nome)}</div><div class="s">${[t.fatias?`Rende ${fmt(t.fatias)} fatias`:'',num(t.aro)?`${t.formato==='quadrado'?fmt(t.aro)+'×'+fmt(t.aro):'aro '+fmt(t.aro)} cm`:'',num(t.pesoKg)?`≈ ${fmt(t.pesoKg,1)} kg`:'',!t.consultar&&num(t.fatias)&&num(t.preco)?`${brl(num(t.preco)/num(t.fatias))}/fatia`:'',temEmbTam(t)?`embalagem ${brl(custoEmbTam(t))}`:''].filter(Boolean).join(' · ')||'&nbsp;'}</div></div><div class="end"><span class="price-big">${precoTam(t)}</span></div></button>`).join('')}</div>`:'<div class="empty"><strong>Nenhum tamanho</strong>Cadastre os tamanhos com o preço de cada um.</div>',`<button class="btn ghost" data-act="novoTam" style="min-height:32px">+ Tamanho</button>`)
-  +sec('Massa',chips(compsDe('massa').map(c=>c.nome)),ed('massa'))
+  const todos=tamsDe(lin),tams=todos.filter(t=>!t.porUnidade),unid=todos.filter(t=>t.porUnidade),rec=compsDe('recheio');
+  const itemTam=t=>`<button class="item" data-tam="${esc(t.id)}"><div class="main"><div class="t">${esc(t.nome)}</div><div class="s">${[t.porUnidade?'Vendido por unidade':t.fatias?`Rende ${fmt(t.fatias)} fatias`:'',num(t.aro)?`${t.formato==='quadrado'?fmt(t.aro)+'×'+fmt(t.aro):'aro '+fmt(t.aro)} cm`:'',!t.porUnidade&&num(t.pesoKg)?`≈ ${fmt(t.pesoKg,1)} kg`:'',!t.consultar&&!t.porUnidade&&num(t.fatias)&&num(t.preco)?`${brl(num(t.preco)/num(t.fatias))}/fatia`:'',temEmbTam(t)?`embalagem ${brl(custoEmbTam(t))}`:''].filter(Boolean).join(' · ')||'&nbsp;'}</div></div><div class="end"><span class="price-big">${precoTam(t)}</span></div></button>`;
+  const vazio=lin==='corte'
+    ?`<div class="empty"><strong>Cardápio de bolos de corte ainda vazio</strong>Bolo de corte P 30 fatias R$ 150, M 50 fatias R$ 190, G 70 fatias R$ 250, GG 100 fatias R$ 350 e fatia embalada R$ 6.<div style="margin-top:12px"><button class="btn primary" data-act="criarCorte">Criar o cardápio de corte</button></div></div>`
+    :'<div class="empty"><strong>Nenhum tamanho</strong>Cadastre os tamanhos com o preço de cada um.</div>';
+  let h=head+botoes
+  +sec(lin==='corte'?'Tamanhos <small class="muted" style="font-weight:500;text-transform:none;letter-spacing:0">forma quadrada</small>':'Tamanhos',tams.length?`<div class="list">${tams.map(itemTam).join('')}</div>`:(unid.length?'<small class="muted">Nenhum tamanho de bolo.</small>':vazio),`<button class="btn ghost" data-act="novoTam" style="min-height:32px">+ Tamanho</button>`);
+  if(unid.length||lin==='corte')h+=sec('Fatia embalada',unid.length?`<div class="list">${unid.map(itemTam).join('')}</div>`:'<small class="muted">Ex.: marmitinha. Cadastre como tamanho marcando “Vendido por unidade”.</small>');
+  h+=sec('Massa',chips(compsDe('massa').map(c=>c.nome)),ed('massa'))
   +sec('Recheios tradicionais',chips(rec.filter(c=>!c.especial).map(c=>c.nome)),ed('recheio'))
-  +sec('Recheios especiais',chips(rec.filter(c=>c.especial).map(c=>c.nome))+'<small class="muted">Valor extra de acordo com o tamanho e a camada de recheio.</small>',ed('recheio'))
-  +sec('Topo de bolo (papelaria)',`<div class="chips">${compsDe('topper').map(c=>`<span class="chip2">${esc(c.nome)} · ${brl(c.preco)}</span>`).join('')}</div>`,ed('topper'))
-  +sec('Decoração',`<p class="muted" style="margin:0">${esc(S.cfg.decoracaoTxt||'')}</p>`,`<a class="btn ghost" href="#ajustes" style="min-height:32px">Editar</a>`)
-  +sec('Informações importantes',`<ol class="infos">${infosLista().map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`,`<a class="btn ghost" href="#ajustes" style="min-height:32px">Editar</a>`)
-  +`<button class="btn primary fab" data-act="novoTam">+ Tamanho</button>`;
+  +sec('Recheios especiais',chips(rec.filter(c=>c.especial).map(c=>c.nome))+(lin==='corte'?'':'<small class="muted">Valor extra de acordo com o tamanho e a camada de recheio.</small>'),ed('recheio'));
+  if(lin==='decorado')h+=sec('Topo de bolo (papelaria)',`<div class="chips">${compsDe('topper').map(c=>`<span class="chip2">${esc(c.nome)} · ${brl(c.preco)}</span>`).join('')}</div>`,ed('topper'))
+    +sec('Decoração',`<p class="muted" style="margin:0">${esc(S.cfg.decoracaoTxt||'')}</p>`,`<a class="btn ghost" href="#ajustes" style="min-height:32px">Editar</a>`)
+    +sec('Informações importantes',`<ol class="infos">${infosLista().map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`,`<a class="btn ghost" href="#ajustes" style="min-height:32px">Editar</a>`);
+  else h+=sec('Pagamento',`<ul class="infos">${infosCorte().map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`,`<a class="btn ghost" href="#ajustes" style="min-height:32px">Editar</a>`);
+  return h+`<button class="btn primary fab" data-act="novoTam">+ Tamanho</button>`;
 }
 function formTam(id,opts={}){
   const L=opts.layer||1;
-  const t=id?S.comp[id]:{nome:'',fatias:'',preco:'',consultar:false,pesoKg:'',adicEspecial:'',embItens:[]};
+  const t=id?S.comp[id]:{nome:'',fatias:'',preco:'',consultar:false,pesoKg:'',adicEspecial:'',embItens:[],linha:opts.linha||'decorado',formato:opts.linha==='corte'?'quadrado':''};
+  let linhaT=linhaTam(t);
   const embs=Object.entries(S.ing).filter(([,g])=>isEmb(g)).sort((a,b)=>(a[1].nome||'').localeCompare(b[1].nome||''));
   const sel={};(t.embItens||[]).forEach(it=>{if(S.ing[it.ingId])sel[it.ingId]=num(it.qtd)||1});
   const sh=openSheet(id?'Editar tamanho':'Novo tamanho',`<form class="f">
+    <div class="field"><span class="lbl">Em qual cardápio?</span><div class="pills" data-tlinha>${Object.entries(LINHAS).map(([k,n])=>`<button type="button" class="pill" data-v="${k}" aria-pressed="${linhaT===k}">${n}</button>`).join('')}</div></div>
     <div class="field"><label for="t${L}Nome">Nome</label><input id="t${L}Nome" name="nome" required value="${esc(t.nome)}" placeholder="Ex.: Bolo P"></div>
+    <label class="row" style="gap:10px"><input type="checkbox" name="porUnidade" ${t.porUnidade?'checked':''}><span>Vendido por unidade <small class="muted">(ex.: fatia embalada / marmitinha: o pedido pergunta quantas)</small></span></label>
     <div class="grid2">
       <div class="field"><label for="t${L}Fat">Rende quantas fatias?</label><input id="t${L}Fat" name="fatias" inputmode="numeric" value="${inVal(t.fatias)}" placeholder="25"></div>
       <div class="field"><label for="t${L}Preco">Preço (R$)</label><input id="t${L}Preco" name="preco" inputmode="decimal" value="${inVal(t.preco)}" placeholder="130,00"></div>
@@ -2729,6 +2758,7 @@ function formTam(id,opts={}){
       +(fat&&preco&&!f.consultar.checked?r('Preço por fatia',brl(preco/fat),'total'):'')
       +(sug&&sug.ok?r('Custo estimado do bolo',brl(sug.custo))+r(`Preço sugerido (lucro de ${fmt(S.cfg.margemPct)}%)`,`${brl(sug.preco)}${fat||fs?' · '+brl(sug.preco/(fat||fs))+'/fatia':''}`)
         :(peso?'<small class="muted">Para o preço sugerido, cadastre o custo das massas e dos recheios (aba Ingredientes).</small>':''))};
+  sh.querySelector('[data-tlinha]').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;linhaT=b.dataset.v;sh.querySelectorAll('[data-tlinha] [data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
   sh.querySelector('[data-tfmt]').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;fmtT=b.dataset.v;sh.querySelectorAll('[data-tfmt] [data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));sh.querySelector('[data-arolbl]').textContent=fmtT==='quadrado'?'Lado (cm)':'Aro (cm)';updMed()});
   f.addEventListener('input',e=>{if(e.target.name==='pesoKg')pesoAuto=false;if(e.target.name==='aro'||e.target.name==='altura')pesoAuto=true;updMed()});
   f.addEventListener('change',()=>updMed());
@@ -2736,7 +2766,7 @@ function formTam(id,opts={}){
   updMed();
   f.addEventListener('submit',e=>{e.preventDefault();
     const nid=id||uid();
-    save('comp',nid,{...(id?S.comp[id]:{}),tipo:'tamanho',formato:fmtT,aro:num(f.aro.value),altura:num(f.altura.value),nome:f.nome.value.trim(),fatias:num(f.fatias.value),preco:num(f.preco.value),consultar:f.consultar.checked,pesoKg:num(f.pesoKg.value),adicEspecial:num(f.adicEspecial.value),embItens:embItens()});
+    save('comp',nid,{...(id?S.comp[id]:{}),tipo:'tamanho',linha:linhaT,porUnidade:f.porUnidade.checked,formato:fmtT,aro:num(f.aro.value),altura:num(f.altura.value),nome:f.nome.value.trim(),fatias:num(f.fatias.value),preco:num(f.preco.value),consultar:f.consultar.checked,pesoKg:num(f.pesoKg.value),adicEspecial:num(f.adicEspecial.value),embItens:embItens()});
     closeSheet(L);toast('Tamanho salvo');if(opts.onSaved)opts.onSaved(nid)});
   const del=sh.querySelector('[data-del]');if(del)del.addEventListener('click',()=>armDelete(del,()=>{remove('comp',id);closeSheet(L);toast('Tamanho foi para a lixeira')}));
 }
@@ -2827,18 +2857,21 @@ function formCard(id){
     const livres=removed.filter(f=>!fotoNaGaleriaOuPedido(f));if(livres.length){const a=await getAssets();if(a)livres.forEach(fid=>a.delete(fid).catch(()=>{}))}
   });
 }
-function textoCardapio(){
-  const c=S.cfg;const L=[`*Cardápio de bolos · ${c.nome||'Bia Marques Confeitaria'}*`,''];
-  const tams=compsDe('tamanho'),rec=compsDe('recheio');
-  if(tams.length){L.push('*Tamanhos*');tams.forEach(t=>L.push(`• ${t.nome}${t.fatias?`, rende ${fmt(t.fatias)} fatias`:''}: ${precoTam(t)}`));L.push('')}
+function textoCardapio(lin){
+  lin=lin||'decorado';const corte=lin==='corte';
+  const c=S.cfg;const L=[`*Cardápio de bolos${corte?' de corte':''} · ${c.nome||'Bia Marques Confeitaria'}*`,''];
+  const todos=tamsDe(lin),tams=todos.filter(t=>!t.porUnidade),unid=todos.filter(t=>t.porUnidade),rec=compsDe('recheio');
+  if(tams.length){L.push(corte?'*Tamanhos* (forma quadrada)':'*Tamanhos*');tams.forEach(t=>L.push(`• ${t.nome}${t.fatias?`, rende ${fmt(t.fatias)} fatias`:''}: ${precoTam(t)}`));L.push('')}
+  if(unid.length){L.push('*Fatia embalada*');unid.forEach(t=>L.push(`• ${t.nome}: ${precoTam(t)}`));L.push('')}
   const ms=compsDe('massa').map(x=>x.nome);if(ms.length)L.push(`*Massa:* ${ms.join(', ')}`,'');
   const rt=rec.filter(x=>!x.especial).map(x=>x.nome),re=rec.filter(x=>x.especial).map(x=>x.nome);
-  if(rt.length)L.push(`*Recheios tradicionais:* ${rt.join(', ')}`,'');
-  if(re.length)L.push(`*Recheios especiais* (valor extra de acordo com o tamanho e a camada de recheio): ${re.join(', ')}`,'');
-  const tp=compsDe('topper');if(tp.length)L.push(`*Topo de bolo (papelaria):* ${tp.map(x=>`${x.nome} ${brl(x.preco)}`).join(' · ')}`,'');
-  if(c.decoracaoTxt)L.push(`*Decoração:* ${c.decoracaoTxt}`,'');
-  const inf=infosLista();if(inf.length){L.push('*Informações importantes*');inf.forEach((x,i)=>L.push(`${i+1}. ${x}`));L.push('')}
-  if(c.instagram)L.push(`Instagram: ${c.instagram}`);if(c.whatsapp)L.push(`WhatsApp: ${c.whatsapp}`);
+  if(rt.length)L.push(`*Recheios${corte?'':' tradicionais'}:* ${rt.join(', ')}`,'');
+  if(re.length)L.push(corte?`*Recheios especiais:* ${re.join(', ')}`:`*Recheios especiais* (valor extra de acordo com o tamanho e a camada de recheio): ${re.join(', ')}`,'');
+  if(!corte){const tp=compsDe('topper');if(tp.length)L.push(`*Topo de bolo (papelaria):* ${tp.map(x=>`${x.nome} ${brl(x.preco)}`).join(' · ')}`,'');
+    if(c.decoracaoTxt)L.push(`*Decoração:* ${c.decoracaoTxt}`,'');
+    const inf=infosLista();if(inf.length){L.push('*Informações importantes*');inf.forEach((x,i)=>L.push(`${i+1}. ${x}`));L.push('')}}
+  else{infosCorte().forEach(x=>L.push(x));L.push('')}
+  if(c.instagram)L.push(`Instagram: ${c.instagram}`);if(c.whatsapp)L.push(`WhatsApp: ${c.whatsapp}`);if(c.endereco)L.push(`Retirada: ${c.endereco}`);
   const txt=L.join('\n').trim();
   try{navigator.clipboard.writeText(txt).then(()=>toast('Cardápio copiado. Cole no WhatsApp.'),()=>mostrarTexto(txt))}catch(e){mostrarTexto(txt)}
 }
@@ -2862,25 +2895,25 @@ function rodape(ctx,W,y){
   if(!parts.length)return;
   ctx.fillStyle=IMG.accent;ctx.font='700 30px "Figtree", sans-serif';ctx.textAlign='center';ctx.fillText(parts.join('   ·   '),W/2,y);ctx.textAlign='left';
 }
-async function imagemCardapio(){
+async function imagemCardapio(lin){
   toast('Montando a imagem…');
-  const {cv}=await desenharCardapio(false);
-  imagemPronta(cv,'cardapio-bia-marques.jpg');
+  const {cv}=await desenharCardapio(false,lin);
+  imagemPronta(cv,lin==='corte'?'cardapio-bolos-de-corte.jpg':'cardapio-bia-marques.jpg');
 }
 // cardápio em PDF: mesmo desenho da imagem, com botões e links clicáveis no fim
-async function pdfCardapio(){
-  const {cv,links}=await desenharCardapio(true);
+async function pdfCardapio(lin){
+  const {cv,links}=await desenharCardapio(true,lin);
   const JsPDF=await getJsPDF();
   const k=0.5,w=cv.width*k,h=cv.height*k;
   const doc=new JsPDF({orientation:'p',unit:'pt',format:[w,h],compress:true});
   doc.addImage(cv.toDataURL('image/jpeg',.88),'JPEG',0,0,w,h);
   links.forEach(l=>doc.link(l.x*k,l.y*k,l.w*k,l.h*k,{url:l.url}));
-  doc.setProperties({title:`Cardápio de bolos · ${S.cfg.nome||''}`,author:S.cfg.nome||''});
+  doc.setProperties({title:`Cardápio de bolos${lin==='corte'?' de corte':''} · ${S.cfg.nome||''}`,author:S.cfg.nome||''});
   return{blob:doc.output('blob'),cv};
 }
-function enviarCardapioPDF(){
-  const nome=`cardapio-${semAcento(S.cfg.nome||'bia-marques').toLowerCase().replace(/[^a-z0-9]+/g,'-')}.pdf`;
-  const txt=`Olá! Segue o nosso cardápio de bolos 🎂✨\nNo PDF você toca para fazer o pedido pelo WhatsApp, ver nossos bolos no Instagram e o endereço de retirada.\n\n${S.cfg.nome||''}`;
+function enviarCardapioPDF(lin){
+  const nome=`cardapio-${lin==='corte'?'bolos-de-corte-':''}${semAcento(S.cfg.nome||'bia-marques').toLowerCase().replace(/[^a-z0-9]+/g,'-')}.pdf`;
+  const txt=`Olá! Segue o nosso cardápio de bolos${lin==='corte'?' de corte':''} 🎂✨\nNo PDF você toca para fazer o pedido pelo WhatsApp, ver nossos bolos no Instagram e o endereço de retirada.\n\n${S.cfg.nome||''}`;
   const sh=openSheet('Cardápio em PDF',`<div class="stack">
     <div class="calc" data-prev style="align-items:center;min-height:140px"><span class="muted">Montando o PDF…</span></div>
     <button class="btn primary" type="button" data-cp="share">Enviar PDF (WhatsApp e outros)</button>
@@ -2889,7 +2922,7 @@ function enviarCardapioPDF(){
     <small class="muted">No PDF dá para tocar em: fazer pedido no WhatsApp, Instagram, avaliações e rota até a retirada.</small>
   </div>`,2);
   let blob=null,url='';
-  const pronto=pdfCardapio().then(async r=>{blob=r.blob;const pv=await new Promise(res=>r.cv.toBlob(res,'image/jpeg',.8));url=URL.createObjectURL(pv);sh.querySelector('[data-prev]').innerHTML=`<img src="${url}" alt="Prévia do cardápio" style="width:100%;max-height:420px;object-fit:contain;object-position:top;border-radius:10px;border:1px solid var(--line)">`},()=>{sh.querySelector('[data-prev]').innerHTML='<span class="muted">Não consegui montar o PDF agora. Tente de novo.</span>'});
+  const pronto=pdfCardapio(lin).then(async r=>{blob=r.blob;const pv=await new Promise(res=>r.cv.toBlob(res,'image/jpeg',.8));url=URL.createObjectURL(pv);sh.querySelector('[data-prev]').innerHTML=`<img src="${url}" alt="Prévia do cardápio" style="width:100%;max-height:420px;object-fit:contain;object-position:top;border-radius:10px;border:1px solid var(--line)">`},()=>{sh.querySelector('[data-prev]').innerHTML='<span class="muted">Não consegui montar o PDF agora. Tente de novo.</span>'});
   sh.addEventListener('click',async e=>{const b=e.target.closest('[data-cp]');if(!b)return;
     if(!blob){b.disabled=true;await pronto;b.disabled=false}if(!blob){toast('Não consegui montar o PDF.');return}
     const file=new File([blob],nome,{type:'application/pdf'});const ta=sh.querySelector('#cpTxt');
@@ -2897,13 +2930,14 @@ function enviarCardapioPDF(){
       try{await navigator.clipboard.writeText(ta.value)}catch(_){}const dl=await getDownloads();await dl.save({filename:nome,data:blob});toast('PDF salvo. Anexe na conversa (a mensagem já está copiada).');return}
     const dl=await getDownloads();dl.save({filename:nome,data:blob}).then(()=>toast('PDF salvo'),()=>toast('Não consegui salvar.'))});
 }
-async function desenharCardapio(pdf){
+async function desenharCardapio(pdf,lin){
+  lin=lin||'decorado';const corte=lin==='corte';
   await fontsReady();
   const logo=await loadImg(LOGO).catch(()=>null);
   const W=1080,P=72;const links=[];
-  const tams=compsDe('tamanho'),rec=compsDe('recheio'),tp=compsDe('topper'),inf=infosLista();
+  const todosT=tamsDe(lin),tams=todosT.filter(t=>!t.porUnidade),unid=todosT.filter(t=>t.porUnidade),rec=compsDe('recheio'),tp=corte?[]:compsDe('topper'),inf=corte?[]:infosLista();
   const c0=S.cfg;
-  const zap=c0.whatsapp?zapHref(c0.whatsapp,`Olá! Vi o cardápio da ${c0.nome||'confeitaria'} e quero encomendar um bolo 🎂`):'';
+  const zap=c0.whatsapp?zapHref(c0.whatsapp,`Olá! Vi o cardápio ${corte?'de bolos de corte ':''}da ${c0.nome||'confeitaria'} e quero encomendar um bolo 🎂`):'';
   const insta=c0.instagram?`https://instagram.com/${encodeURIComponent(c0.instagram.replace(/^@/,'').trim())}`:'';
   const maps=c0.endereco?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c0.endereco)}`:'';
   const aval=(c0.avaliacoes||'').trim();
@@ -2916,19 +2950,21 @@ async function desenharCardapio(pdf){
     const nome=S.cfg.nome||'Bia Marques Confeitaria';const m=nome.match(/^(.*?)\s+(confeitaria)$/i);
     spaced(ctx,(m?m[1]:nome).toUpperCase(),W/2,320,6);
     if(m){ctx.font='88px "Allura", cursive';ctx.fillText(m[2],W/2,402)}
-    ctx.fillStyle=IMG.ink;ctx.font='700 38px "Josefin Sans", sans-serif';spaced(ctx,'CARDÁPIO DE BOLOS',W/2,480,5);
+    ctx.fillStyle=IMG.ink;ctx.font='700 38px "Josefin Sans", sans-serif';spaced(ctx,corte?'CARDÁPIO DE BOLOS DE CORTE':'CARDÁPIO DE BOLOS',W/2,480,5);
     ctx.textAlign='left';y=600;
     const titulo=t=>{ctx.fillStyle=IMG.brand;ctx.font='700 40px "Josefin Sans", sans-serif';spaced(ctx,t.toUpperCase(),P,y,3);y+=22;ctx.fillStyle=IMG.soft;ctx.fillRect(P,y,W-2*P,4);y+=58};
     const linha=(esq,sub,dir)=>{ctx.fillStyle=IMG.ink;ctx.font='700 34px "Figtree", sans-serif';ctx.fillText(esq,P,y);ctx.textAlign='right';ctx.fillStyle=IMG.accent;ctx.fillText(dir,W-P,y);ctx.textAlign='left';if(sub){y+=40;ctx.fillStyle=IMG.muted;ctx.font='500 28px "Figtree", sans-serif';ctx.fillText(sub,P,y)}y+=60};
     const texto=(t,font,cor,lh)=>{ctx.font=font;ctx.fillStyle=cor;lines(ctx,t,W-2*P,30).forEach(l=>{ctx.fillText(l,P,y);y+=lh})};
     const colunas=arr=>{ctx.font='500 32px "Figtree", sans-serif';ctx.fillStyle=IMG.ink;const cw=(W-2*P)/2;arr.forEach((x,i)=>{const lx=P+(i%2)*cw;const l=lines(ctx,'• '+x,cw-20,1)[0];ctx.fillText(l,lx,y);if(i%2===1||i===arr.length-1)y+=50})};
-    if(tams.length){titulo('Tamanhos');tams.forEach(t=>linha(t.nome,t.fatias?`Rende ${fmt(t.fatias)} fatias`:'',precoTam(t)));y+=24}
+    if(tams.length){titulo('Tamanhos');if(corte){y-=34;ctx.fillStyle=IMG.muted;ctx.font='italic 500 28px "Figtree", sans-serif';ctx.fillText('forma quadrada',P,y);y+=56}tams.forEach(t=>linha(t.nome,t.fatias?`Rende ${fmt(t.fatias)} fatias`:'',precoTam(t)));y+=24}
+    if(unid.length){titulo('Fatia embalada');unid.forEach(t=>linha(t.nome,'',precoTam(t)));y+=24}
     const ms=compsDe('massa').map(x=>x.nome);if(ms.length){titulo('Massa');colunas(ms);y+=34}
     const rt=rec.filter(x=>!x.especial).map(x=>x.nome),re=rec.filter(x=>x.especial).map(x=>x.nome);
-    if(rt.length){titulo('Recheios tradicionais');colunas(rt);y+=34}
-    if(re.length){titulo('Recheios especiais');colunas(re);y+=6;texto('Será cobrado um valor extra, de acordo com o tamanho e a camada de recheio.','italic 600 28px "Figtree", sans-serif',IMG.accent,38);y+=34}
+    if(rt.length){titulo(corte?'Recheios':'Recheios tradicionais');colunas(rt);y+=34}
+    if(re.length){titulo('Recheios especiais');colunas(re);if(!corte){y+=6;texto('Será cobrado um valor extra, de acordo com o tamanho e a camada de recheio.','italic 600 28px "Figtree", sans-serif',IMG.accent,38)}y+=34}
     if(tp.length){titulo('Topo de bolo (papelaria)');tp.forEach(t=>linha(t.nome,'',brl(t.preco)));y+=24}
-    if(S.cfg.decoracaoTxt){titulo('Decoração');texto(S.cfg.decoracaoTxt,'500 30px "Figtree", sans-serif',IMG.ink,42);y+=34}
+    if(corte){const ic=infosCorte();if(ic.length){ctx.font='600 30px "Figtree", sans-serif';const ls=[];ic.forEach(x=>lines(ctx,x,W-2*P-80,4).forEach(l=>ls.push(l)));const h=ls.length*44+56;ctx.fillStyle=IMG.pink;rr(ctx,P,y,W-2*P,h,30);ctx.fill();ctx.strokeStyle=IMG.brand;ctx.lineWidth=3;rr(ctx,P,y,W-2*P,h,30);ctx.stroke();ctx.fillStyle=IMG.ink;ctx.font='600 30px "Figtree", sans-serif';let yy=y+56;ls.forEach(l=>{ctx.fillText(l,P+40,yy);yy+=44});y+=h+40}}
+    if(!corte&&S.cfg.decoracaoTxt){titulo('Decoração');texto(S.cfg.decoracaoTxt,'500 30px "Figtree", sans-serif',IMG.ink,42);y+=34}
     if(inf.length){titulo('Informações importantes');inf.forEach((x,i)=>{ctx.font='500 29px "Figtree", sans-serif';ctx.fillStyle=IMG.accent;ctx.fillText(`${i+1}.`,P,y);ctx.fillStyle=IMG.ink;lines(ctx,x,W-2*P-50,6).forEach(l=>{ctx.fillText(l,P+50,y);y+=40});y+=14});y+=20}
     const c=S.cfg;const rod=[c.instagram,c.whatsapp].filter(Boolean);
     if(pdf&&(zap||insta||aval||maps)){
@@ -3036,17 +3072,18 @@ document.addEventListener('click',e=>{
   if(a==='novoIng')return formIng(null);
   if(a==='novoComp')return formComp(null,t.dataset.tipo);
   if(a==='novoCard')return formCard(null);
-  if(a==='novoTam')return formTam(null);
-  if(a==='pdfCardapio')return enviarCardapioPDF();
-  if(a==='imgCardapio')return imagemCardapio();
-  if(a==='txtCardapio')return textoCardapio();
+  if(a==='novoTam')return formTam(null,{linha:segCard==='corte'?'corte':'decorado'});
+  if(a==='criarCorte')return criarCardapioCorte();
+  if(a==='pdfCardapio')return enviarCardapioPDF(linhaAtual());
+  if(a==='imgCardapio')return imagemCardapio(linhaAtual());
+  if(a==='txtCardapio')return textoCardapio(linhaAtual());
   if(a==='sair'){if(sb)sb.auth.signOut();return}
   if(a==='backup'){const j=JSON.stringify({app:'bia-marques',versao:1,exportadoEm:new Date().toISOString(),ingredientes:S.ing,componentes:S.comp,cardapio:S.card,galeria:S.gal,lancamentos:S.lan,compras:S.compr,lixeira:S.lix,receitas:S.rec,pedidos:S.ped,config:{geral:S.cfg}},null,1);getDownloads().then(d=>d.save({filename:`backup-bia-marques-${isoD(new Date())}.json`,data:new Blob([j],{type:'application/json'})}));toast('Backup baixado');return}
   if(a==='backupTexto'){const j=JSON.stringify({ingredientes:S.ing,massasRecheiosCoberturas:S.comp,cardapio:S.card,receitas:S.rec,pedidos:S.ped,ajustes:S.cfg});try{navigator.clipboard.writeText(j).then(()=>toast('Backup copiado. Cole numa nota para guardar.'),()=>toast('Não consegui copiar neste aparelho.'))}catch(err){toast('Não consegui copiar neste aparelho.')}}
 });
 document.addEventListener('submit',e=>{
   if(e.target.id!=='fCfg')return;e.preventDefault();const f=e.target;
-  saveCfg({gFatia:Math.max(30,Math.round(num(f.gFatia.value))||100),parcelasCartao:Math.max(1,Math.round(num(f.parcelasCartao.value))||12),capacidadeDia:Math.max(1,Math.round(num(f.capacidadeDia.value))||3),linkAvaliar:f.linkAvaliar.value.trim(),nome:f.nome.value.trim(),valorHora:num(f.valorHora.value),margemPct:num(f.margemPct.value),indiretosPct:num(f.indiretosPct.value),sinalPct:num(f.sinalPct.value),horasKg:num(f.horasKg.value),embalagemPadrao:num(f.embalagemPadrao.value),whatsapp:f.whatsapp.value.trim(),instagram:f.instagram.value.trim(),email:f.email.value.trim(),site:f.site.value.trim(),pix:f.pix.value.trim(),pixTipo:f.pixTipo.value,pixNome:f.pixNome.value.trim(),pixCidade:f.pixCidade.value.trim(),linkPagamento:f.linkPagamento.value.trim(),avaliacoes:f.avaliacoes.value.trim(),endereco:f.endereco.value.trim(),horarioSem:f.horarioSem.value.trim(),horarioDom:f.horarioDom.value.trim(),prazoTopo:num(f.prazoTopo.value),prazoSem:num(f.prazoSem.value),pagamento:f.pagamento.value.trim(),decoracaoTxt:f.decoracaoTxt.value.trim(),infos:f.infos.value.split('\n').map(x=>x.trim()).filter(Boolean).join('\n')});toast('Ajustes salvos');
+  saveCfg({infosCorte:f.infosCorte.value,gFatia:Math.max(30,Math.round(num(f.gFatia.value))||100),parcelasCartao:Math.max(1,Math.round(num(f.parcelasCartao.value))||12),capacidadeDia:Math.max(1,Math.round(num(f.capacidadeDia.value))||3),linkAvaliar:f.linkAvaliar.value.trim(),nome:f.nome.value.trim(),valorHora:num(f.valorHora.value),margemPct:num(f.margemPct.value),indiretosPct:num(f.indiretosPct.value),sinalPct:num(f.sinalPct.value),horasKg:num(f.horasKg.value),embalagemPadrao:num(f.embalagemPadrao.value),whatsapp:f.whatsapp.value.trim(),instagram:f.instagram.value.trim(),email:f.email.value.trim(),site:f.site.value.trim(),pix:f.pix.value.trim(),pixTipo:f.pixTipo.value,pixNome:f.pixNome.value.trim(),pixCidade:f.pixCidade.value.trim(),linkPagamento:f.linkPagamento.value.trim(),avaliacoes:f.avaliacoes.value.trim(),endereco:f.endereco.value.trim(),horarioSem:f.horarioSem.value.trim(),horarioDom:f.horarioDom.value.trim(),prazoTopo:num(f.prazoTopo.value),prazoSem:num(f.prazoSem.value),pagamento:f.pagamento.value.trim(),decoracaoTxt:f.decoracaoTxt.value.trim(),infos:f.infos.value.split('\n').map(x=>x.trim()).filter(Boolean).join('\n')});toast('Ajustes salvos');
 });
 document.addEventListener('input',e=>{if(e.target.id==='buscaIng'){buscaIng=e.target.value;const pos=e.target.selectionStart;render();const n=$('#buscaIng');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}}});
 document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.fx==='ativ'){salvarFiscal({ativ:e.target.value});return}

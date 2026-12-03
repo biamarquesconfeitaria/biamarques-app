@@ -162,3 +162,10 @@ Sirva a pasta com qualquer servidor estático (ex.: `npx serve .`). Para trazer 
 - Mostra preço por fatia e, se houver massas/recheios com custo, "Preço sugerido" (`precoSugerido`: custo médio por kg das massas+recheios+coberturas × peso + gás/energia + embalagem + mão de obra, com o lucro padrão dos Ajustes).
 - Lista de tamanhos mostra aro, peso e "R$ x/fatia"; o lucro do pedido mostra preço, custo e lucro por fatia.
 - Rendimento de recheio/massa/cobertura ("serve para quanto de bolo?") e de receita ("Rende quanto?"): kg, g, **fatias** ou **× tamanho** (ex.: "1 × Bolo P", usa o peso do tamanho). `optsRend`, `kgDeRend`, `notaRend`. Grava em kg (`rendeKg`/`rendimentoKg`) e guarda o que foi digitado (`rendeVal`/`rendeUn`, `rendVal`/`rendUn`) para reabrir igual. Mostram custo por fatia (recheio etc.) e preço sugerido por fatia (receita); a lista mostra "≈ N fatias · R$ x/fatia".
+
+## Dois cardápios: bolos decorados e bolos de corte
+
+- Tamanho tem `linha: 'decorado' | 'corte'` (`linhaTam`, `tamsDe`, `LINHAS`; sem campo = decorado) e `porUnidade` (vendido por unidade, ex.: "Fatia embalada (marmitinha)" R$ 6 cada). No formulário do tamanho: "Em qual cardápio?" e "Vendido por unidade".
+- Cardápio tem três abas: Bolos decorados, Bolos de corte, Fotos de bolos (`segCard`, `linhaAtual`). PDF, imagem e texto saem do cardápio da aba aberta (`desenharCardapio(pdf, linha)`, `pdfCardapio`, `imagemCardapio`, `textoCardapio`). O de corte: título "CARDÁPIO DE BOLOS DE CORTE", "forma quadrada", seção "Fatia embalada", recheios, sem topo/decoração, e o quadro de pagamento de `cfg.infosCorte` (Ajustes; padrão `INFOS_CORTE_PADRAO`: 50% à vista, transferência, Pix e cartão 2x).
+- Aba de corte vazia mostra "Criar o cardápio de corte" (`criarCardapioCorte`): P 30 fatias R$ 150, M 50 R$ 190, G 70 R$ 250, GG 100 R$ 350 (quadrados) e fatia embalada R$ 6.
+- Pedido: as pílulas de tamanho marcam "corte"; item por unidade pede "Quantas unidades?" (`qtdUn`); `calcUm` multiplica preço e peso pela quantidade; `bolo.tamanho` vira "Fatia embalada (marmitinha) × 40".
