@@ -169,3 +169,8 @@ Sirva a pasta com qualquer servidor estático (ex.: `npx serve .`). Para trazer 
 - Cardápio tem três abas: Bolos decorados, Bolos de corte, Fotos de bolos (`segCard`, `linhaAtual`). PDF, imagem e texto saem do cardápio da aba aberta (`desenharCardapio(pdf, linha)`, `pdfCardapio`, `imagemCardapio`, `textoCardapio`). O de corte: título "CARDÁPIO DE BOLOS DE CORTE", "forma quadrada", seção "Fatia embalada", recheios, sem topo/decoração, e o quadro de pagamento de `cfg.infosCorte` (Ajustes; padrão `INFOS_CORTE_PADRAO`: 50% à vista, transferência, Pix e cartão 2x).
 - Aba de corte vazia mostra "Criar o cardápio de corte" (`criarCardapioCorte`): P 30 fatias R$ 150, M 50 R$ 190, G 70 R$ 250, GG 100 R$ 350 (quadrados) e fatia embalada R$ 6.
 - Pedido: as pílulas de tamanho marcam "corte"; item por unidade pede "Quantas unidades?" (`qtdUn`); `calcUm` multiplica preço e peso pela quantidade; `bolo.tamanho` vira "Fatia embalada (marmitinha) × 40".
+
+## Sinal ou à vista
+
+- No pedido, "Como o cliente vai pagar?": Sinal de N% (padrão, `cfg.sinalPct`) ou À vista (valor total). Grava `p.cobranca: 'vista'` (sem campo = sinal). `aVista`, `valorEntrada`, `rotEntrada`.
+- À vista muda: o Pix do orçamento/link (`opcoesPix` só oferece o total, rótulo "Pagamento à vista"), a linha de pagamento no PDF/imagem e na página do link, o texto do WhatsApp ("Pagamento à vista: R$ … para confirmar o pedido"), o valor copiado no "Criar link" do cartão e o padrão de "Registrar pagamento" (Valor total).

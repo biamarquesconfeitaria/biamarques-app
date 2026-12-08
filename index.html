@@ -945,6 +945,7 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
         :`<div class="field"><label for="pSinal">Sinal recebido (R$)</label><input id="pSinal" name="sinal" inputmode="decimal" value="${inVal(p.sinal)}" placeholder="0,00"></div>`}
     </div>
     ${id?`<div class="field" data-pgs></div>`:''}
+    <div class="field"><span class="lbl">Como o cliente vai pagar?</span><div class="pills" data-cob><button type="button" class="pill" data-v="sinal" aria-pressed="${!aVista(p)}">Sinal de ${fmt(S.cfg.sinalPct)}%</button><button type="button" class="pill" data-v="vista" aria-pressed="${aVista(p)}">À vista (valor total)</button></div></div>
     <div class="row between muted num wrapflex" id="pSaldo" style="font-size:.9rem"></div>
     <div class="field"><label for="pLink">Link de pagamento (cartão)</label><input id="pLink" name="linkPag" type="url" value="${esc(p.linkPag||'')}" placeholder="${esc(S.cfg.linkPagamento||'https://…')}"><small>${S.cfg.linkPagamento?'Deixe em branco para usar o link padrão dos Ajustes.':'Cole aqui o link da maquininha, se o cliente for pagar no cartão.'}</small>
       <div class="grid2" style="margin-top:8px"><a class="btn" id="pCriarLink" href="${esc(opCartao().url||'#')}" target="_blank" rel="noopener">${opCartao().url?`Criar link na ${esc(opCartao().nome)} ›`:'Criar link de pagamento ›'}</a><button class="btn" type="button" id="pColarLink">Colar link</button></div>
@@ -974,6 +975,8 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
     pgsBox.addEventListener('click',e=>{const r=e.target.closest('[data-recibo]');if(r){verRecibo(id,r.dataset.recibo);return}
       if(e.target.closest('[data-regpg]')){const d=read();if(num(d.valor)!==num(S.ped[id].valor)){save('ped',id,{...S.ped[id],...d})}formPagamento(id,()=>{drawPgs();upd()})}})}
   let outros=outrosDe(p).map(o=>Object.assign({},o));
+  let cobPed=aVista(p)?'vista':'sinal';
+  sh.querySelector('[data-cob]').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;cobPed=b.dataset.v;sh.querySelectorAll('[data-cob] [data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));upd()});
   const boxOutros=sh.querySelector('[data-outros]');
   const drawOutros=()=>{boxOutros.innerHTML=outros.length?`<div class="list">${outros.map((o,i)=>{const cc=calcUm(o);return`<button type="button" class="item" data-outro="${i}"><div class="main"><div class="t">Bolo ${i+2}${o.bolo&&o.bolo.tamanho?' · '+esc(o.bolo.tamanho):''}</div><div class="s">${esc([resumoBoloObj(o.bolo).split(' · ').slice(1).join(' · '),o.descricao].filter(Boolean).join(' · ')||'Toque para escolher')}</div></div><div class="end"><b>${brl(cc.total)}</b></div></button>`}).join('')}</div>`:'<small class="muted">Só um bolo. Se o cliente quiser dois ou mais, toque em “Adicionar outro bolo”.</small>'};
   drawOutros();
@@ -1000,7 +1003,7 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
     qtdUn:t&&t.porUnidade?Math.max(1,Math.round(num(f.qtdUn.value))||1):'',
     bolo:{tamanho:t?(t.porUnidade?`${t.nome} × ${Math.max(1,Math.round(num(f.qtdUn.value))||1)}`:t.nome):'',fatias:t?(t.porUnidade?Math.max(1,Math.round(num(f.qtdUn.value))||1):num(t.fatias)):0,massa:nomeComp(st.massaId),recheios:st.recheioIds.map(nomeComp).filter(Boolean),cobertura:nomeComp(st.coberturaId),topper:st.topper?nomeComp(st.topperId):'',decoracoes:st.decoracoes.slice()},
     descricao:f.descricao.value.trim(),horas:f.horas.value.trim()===''?'':num(f.horas.value),embalagem:f.embalagem.value.trim()===''?'':num(f.embalagem.value),extras:num(f.extras.value),
-    outrosBolos:outros.map(o=>Object.assign({},o)),valor:num(f.valor.value),sinal:num(f.sinal.value),pagamentos:(id&&S.ped[id]&&S.ped[id].pagamentos)||p.pagamentos||[],fotos:(id&&S.ped[id]&&S.ped[id].fotos)||p.fotos||[],linkPag:f.linkPag.value.trim(),linkToken:(id&&S.ped[id]&&S.ped[id].linkToken)||p.linkToken||'',aceite:(id&&S.ped[id]&&S.ped[id].aceite)||null,linkVistoEm:(id&&S.ped[id]&&S.ped[id].linkVistoEm)||'',status:f.status.value,obs:f.obs.value.trim(),criado:p.criado||new Date().toISOString()}};
+    outrosBolos:outros.map(o=>Object.assign({},o)),cobranca:cobPed,valor:num(f.valor.value),sinal:num(f.sinal.value),pagamentos:(id&&S.ped[id]&&S.ped[id].pagamentos)||p.pagamentos||[],fotos:(id&&S.ped[id]&&S.ped[id].fotos)||p.fotos||[],linkPag:f.linkPag.value.trim(),linkToken:(id&&S.ped[id]&&S.ped[id].linkToken)||p.linkToken||'',aceite:(id&&S.ped[id]&&S.ped[id].aceite)||null,linkVistoEm:(id&&S.ped[id]&&S.ped[id].linkVistoEm)||'',status:f.status.value,obs:f.obs.value.trim(),criado:p.criado||new Date().toISOString()}};
   const upd=()=>{
     let c=calcPedido(read());
     if(c.temEsp&&autoAdic&&c.tam&&num(c.tam.adicEspecial)){f.adicEspecial.value=inVal(num(c.tam.adicEspecial));c=calcPedido(read())}
@@ -1020,7 +1023,7 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
       if(autoValor)f.valor.value=inVal(c.total);
     }
     const v=num(f.valor.value),sal=Math.max(0,v-num(f.sinal.value));
-    sh.querySelector('#pSaldo').innerHTML=v?`<span>Sinal de ${fmt(S.cfg.sinalPct)}%: ${brl(v*num(S.cfg.sinalPct)/100)}</span><span>${sal?'Falta receber '+brl(sal):'Tudo pago'}</span>`:'';
+    sh.querySelector('#pSaldo').innerHTML=v?`<span>${cobPed==='vista'?'À vista':`Sinal de ${fmt(S.cfg.sinalPct)}%`}: ${brl(cobPed==='vista'?v:v*num(S.cfg.sinalPct)/100)}</span><span>${sal?'Falta receber '+brl(sal):'Tudo pago'}</span>`:'';
     f.horas.placeholder=fmt(c.peso*num(S.cfg.horasKg),1);f.embalagem.placeholder=inVal(embPadrao(c.tam));
     const lb=sh.querySelector('[data-lucro]');
     if(!c.tam||!v){lb.hidden=true}
@@ -1073,7 +1076,7 @@ function formPed(id,prefill,optsP){optsP=optsP||{};
   if(typeof MutationObserver!=='undefined'&&boxOutros)new MutationObserver(autoRasc).observe(boxOutros,{childList:true});
   const cl=sh.querySelector('#pCriarLink');if(cl)cl.addEventListener('click',e=>{
     if(!opCartao().url){e.preventDefault();escolherOperadora(()=>{cl.href=opCartao().url;cl.textContent=`Criar link na ${opCartao().nome} ›`;sh.querySelector('#pLinkDica').textContent='O valor a cobrar já fica copiado. Crie o link, copie e volte aqui para colar.'});return}
-    const d=read(),v=num(d.valor),pago=totalPago({...d,pagamentos:(id&&S.ped[id]&&S.ped[id].pagamentos)||[]});const cobrar=v?(pago>0?Math.max(0,v-pago):Math.round(v*num(S.cfg.sinalPct)/100*100)/100):0;
+    const d=read(),v=num(d.valor),pago=totalPago({...d,pagamentos:(id&&S.ped[id]&&S.ped[id].pagamentos)||[]});const cobrar=v?(pago>0?Math.max(0,v-pago):(cobPed==='vista'?v:Math.round(v*num(S.cfg.sinalPct)/100*100)/100)):0;
     guardarRascunho();
     if(cobrar){try{navigator.clipboard.writeText(cobrar.toFixed(2).replace('.',','))}catch(_){}toast(`Valor ${brl(cobrar)} copiado. Crie o link e volte para colar.`)}});
   const pc=sh.querySelector('#pColarLink');if(pc)pc.addEventListener('click',async()=>{
@@ -1111,7 +1114,7 @@ function msgPedido(p,extra){
   L.push('');
   if(p.valor)L.push(`Valor total: ${brl(p.valor)}`);
   if(orc&&p.valor){
-    L.push(`O pedido é confirmado com o pagamento de ${fmt(c.sinalPct)}% do valor (${brl(p.valor*num(c.sinalPct)/100)}).`);
+    L.push(aVista(p)?`Pagamento à vista: ${brl(p.valor)} (valor total) para confirmar o pedido.`:`O pedido é confirmado com o pagamento de ${fmt(c.sinalPct)}% do valor (${brl(p.valor*num(c.sinalPct)/100)}).`);
   }else if(p.valor){
     if(p.sinal)L.push(`Sinal recebido: ${brl(p.sinal)}`);
     const s=saldo(p);L.push(s?`Falta pagar: ${brl(s)}`:'Pagamento completo. Obrigada!');
@@ -1152,10 +1155,15 @@ function pixChaveTexto(){const c=S.cfg,k=String(c.pix||'').trim();if(!k)return''
   const nomes={celular:'celular',cpf:'CPF',cnpj:'CNPJ',email:'e-mail',aleatoria:'chave aleatória'};
   return`Chave Pix (${nomes[t]||'chave'}): ${v}${c.pixNome?' · '+c.pixNome:''}`}
 const parcelasCartao=()=>Math.max(1,Math.round(num(S.cfg.parcelasCartao))||12);
+// cobrança do pedido: sinal (padrão, % dos Ajustes) ou à vista (valor total)
+const aVista=p=>!!p&&p.cobranca==='vista';
+const valorEntrada=p=>{const v=num(p.valor);return aVista(p)?v:Math.round(v*num(S.cfg.sinalPct)/100*100)/100};
+const rotEntrada=p=>aVista(p)?'Pagamento à vista':`Sinal para confirmar (${fmt(S.cfg.sinalPct)}%)`;
 const pixUrl=cod=>new URL('pix.html',location.href.split('#')[0]).href+'#'+encodeURIComponent(cod);
 function opcoesPix(p){
   const v=num(p.valor),sinal=v*num(S.cfg.sinalPct)/100,sal=saldo(p),o=[];
   if(!v)return o;
+  if(!num(p.sinal)&&aVista(p)){o.push({k:'total',t:'Pagamento à vista',v});return o}
   if(!num(p.sinal))o.push({k:'sinal',t:`Sinal ${fmt(S.cfg.sinalPct)}%`,v:Math.round(sinal*100)/100});
   if(num(p.sinal)&&sal>0)o.push({k:'saldo',t:'Falta pagar',v:sal});
   o.push({k:'total',t:'Valor total',v});
@@ -1211,7 +1219,7 @@ async function imagemOrcamento(p,pv,cod,pdf){
     ctx.fillStyle=IMG.ink;ctx.font='700 36px "Figtree", sans-serif';ctx.fillText('Total',P+32,y+74);
     ctx.textAlign='right';ctx.fillStyle=IMG.accent;ctx.font='800 56px "Figtree", sans-serif';ctx.fillText(brl(p.valor),W-P-32,y+80);ctx.textAlign='left';y+=170;
     const pg=[];const v=num(p.valor),sal=saldo(p);
-    if(p.status==='orcamento'||!num(p.sinal))pg.push([`Sinal para confirmar (${fmt(c.sinalPct)}%)`,brl(v*num(c.sinalPct)/100)]);
+    if(p.status==='orcamento'||!num(p.sinal))pg.push([rotEntrada(p),brl(valorEntrada(p))]);
     if(num(p.sinal))pg.push(['Sinal recebido',brl(p.sinal)]);
     if(num(p.sinal))pg.push([sal?'Falta pagar':'Pagamento','' +(sal?brl(sal):'Completo')]);
     pg.forEach(([a,bv])=>{ctx.fillStyle=IMG.muted;ctx.font='500 30px "Figtree", sans-serif';ctx.fillText(a,P,y);ctx.textAlign='right';ctx.fillStyle=IMG.ink;ctx.font='700 30px "Figtree", sans-serif';ctx.fillText(bv,W-P,y);ctx.textAlign='left';y+=48});
@@ -2134,7 +2142,7 @@ function formPagamento(id,onSaved){
   const p=S.ped[id];if(!p)return;
   const v=num(p.valor),pago=totalPago(p),falta=Math.max(0,Math.round((v-pago)*100)/100);
   const sinal=Math.round(v*num(S.cfg.sinalPct)/100*100)/100;
-  let tipo=pago>0?(falta>0?'restante':'total'):'sinal';
+  let tipo=pago>0?(falta>0?'restante':'total'):(aVista(p)?'total':'sinal');
   const valorDe=t=>t==='sinal'?sinal:t==='restante'?falta:(pago>0?falta:v);
   const sh=openSheet('Registrar pagamento',`<form class="f">
     <p class="muted" style="margin:0">${esc(p.cliente||'Cliente')} · pedido de ${brl(v)}${pago?` · já recebido ${brl(pago)}`:''}</p>
@@ -2205,7 +2213,7 @@ function dadosLink(p,pv,cod,pdfUrl,pdfNome){
   const c=S.cfg,b=p.bolo||{},calc=calcPedido(p),d=parseD(p.entrega);
   const itens=itensPedido(p,calc).map(x=>({t:x.t,sub:x.sub||'',v:x.v||''}));
   const v=num(p.valor),sal=saldo(p),pg=[];
-  if(p.status==='orcamento'||!num(p.sinal))pg.push([`Sinal para confirmar (${fmt(c.sinalPct)}%)`,brl(v*num(c.sinalPct)/100)]);
+  if(p.status==='orcamento'||!num(p.sinal))pg.push([rotEntrada(p),brl(valorEntrada(p))]);
   if(num(p.sinal)){pg.push(['Sinal recebido',brl(p.sinal)]);pg.push([sal?'Falta pagar':'Pagamento',sal?brl(sal):'Completo'])}
   const zn=(c.whatsapp||'').replace(/\D/g,'');
   return{v:1,emp:c.nome||'Bia Marques Confeitaria',titulo:TITULO_DOC[p.status]||'ORÇAMENTO',status:p.status,cliente:p.cliente||'',telefone:p.telefone||'',resumo:resumoBolo(p),
