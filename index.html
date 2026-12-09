@@ -192,6 +192,9 @@ details summary{list-style-position:inside}
 .maistx{display:flex;flex-direction:column;gap:3px;min-width:0}
 .maistx b{font-size:1.08rem;font-weight:700}
 .maistx small{color:var(--muted);font-size:.88rem;line-height:1.35}
+.divg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 6px}
+.divc{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;font-size:.86rem}
+.divc b{font-size:.95rem}
 .agnav{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
 .agnav b{font-size:1.1rem}
 .agnav .btn{min-width:44px;font-size:1.4rem}
@@ -1824,7 +1827,7 @@ function vAgenda(){
 }
 
 /* ---------- financeiro ---------- */
-const FIN_CATS={venda:['Venda de bolos','e'],outras_e:['Outras entradas','e'],ingredientes:['Ingredientes','s'],embalagens:['Embalagens','s'],contas:['Gás, luz e água','s'],equipamentos:['Equipamentos e utensílios','s'],transporte:['Transporte e entregas','s'],marketing:['Divulgação','s'],cartao:['Fatura do cartão','s'],impostos:['Impostos (DAS)','s'],prolabore:['Retirada / pró-labore','r'],outras_s:['Outras despesas','s']};
+const FIN_CATS={venda:['Venda de bolos','e'],outras_e:['Outras entradas','e'],ingredientes:['Ingredientes','s'],embalagens:['Embalagens','s'],contas:['Gás, luz e água','s'],equipamentos:['Equipamentos e utensílios','s'],transporte:['Transporte e entregas','s'],marketing:['Divulgação','s'],cartao:['Fatura do cartão','s'],impostos:['Impostos (DAS)','s'],prolabore:['Retirada / pró-labore','r'],poupanca:['Guardado na poupança','s'],dizimo:['Dízimo','s'],outras_s:['Outras despesas','s']};
 const FORMAS_FIN={pix:'Pix',dinheiro:'Dinheiro',debito:'Débito',credito:'Cartão de crédito',transferencia:'Transferência',boleto:'Boleto'};
 const fin={ano:0,mes:0,filtro:'tudo'};
 const fiscal=()=>({regime:'mei',ativ:'com',das:{},dasn:{},...(S.cfg.fiscal||{})});
@@ -1839,13 +1842,84 @@ function movimentos(){
   return out.sort((a,b)=>b.data.localeCompare(a.data));
 }
 const diaFin=iso=>{const d=parseD(iso);if(!d)return iso;const k=dayDiff(iso);return(k===0?'Hoje · ':k===-1?'Ontem · ':'')+`${WDL[d.getDay()]}, ${pad(d.getDate())}/${pad(d.getMonth()+1)}`};
+/* ---------- divisão do dinheiro (como no app da DaylinTech) ----------
+   recebido − impostos (% do recebido) − ingredientes e embalagem (custo do bolo, proporcional ao pago) = margem
+   − poupança (% da margem) − dízimo (% do lucro ou do recebido) = lucro → pró-labore da Bia (pl%) e empresa (o resto) */
+const divisao=()=>Object.assign({imp:3,poup:10,diz:10,dizBase:'lucro',ing:true,pl:50},S.cfg.divisao||{});
+function custoBoloPed(p){if(!p)return 0;const c=calcPedido(p);return Math.max(0,c.ing+c.ind+c.emb)}
+function divPgto(p,valor){
+  const R=divisao(),v=Math.max(0,num(valor)),r2_=n=>Math.round(n*100)/100;
+  const imp=r2_(v*num(R.imp)/100);
+  const vp=p?num(p.valor):0,ing=R.ing&&p&&vp?r2_(custoBoloPed(p)*Math.min(1,v/vp)):0;
+  const margem=r2_(v-imp-ing);
+  const poup=r2_(Math.max(0,margem)*num(R.poup)/100);
+  const diz=r2_((R.dizBase==='bruto'?v:Math.max(0,margem-poup))*num(R.diz)/100);
+  const lucro=r2_(margem-poup-diz);
+  const pl=r2_(Math.max(0,lucro)*num(R.pl)/100),emp=r2_(lucro-pl);
+  return{v,imp,ing,margem,poup,diz,lucro,pl,emp};
+}
+function divMes(ym){
+  const tot={v:0,imp:0,ing:0,margem:0,poup:0,diz:0,lucro:0,pl:0,emp:0},its=[];
+  const add=(r,info)=>{Object.keys(tot).forEach(k=>{tot[k]+=r[k]});its.push(Object.assign({r},info))};
+  Object.entries(S.ped).forEach(([pid,p])=>pagamentosDe(p).forEach(g=>{const d=g.data||(p.criado||'').slice(0,10)||p.entrega||'';if(!num(g.valor)||!d.startsWith(ym))return;
+    add(divPgto(p,g.valor),{pid,nome:p.cliente||'cliente',data:d,rot:g.antigo?'Sinal':TIPOS_PG[g.tipo]||'Pagamento'})}));
+  Object.entries(S.lan||{}).forEach(([lid,l])=>{if(l.tipo==='e'&&String(l.data||'').startsWith(ym)&&num(l.valor))add(divPgto(null,l.valor),{lid,nome:l.desc||'Entrada',data:l.data,rot:(FIN_CATS[l.cat]||['Entrada'])[0]})});
+  Object.keys(tot).forEach(k=>{tot[k]=Math.round(tot[k]*100)/100});
+  const lanM=Object.values(S.lan||{}).filter(l=>String(l.data||'').startsWith(ym));
+  const soma=f=>Math.round(lanM.filter(f).reduce((a,l)=>a+num(l.valor),0)*100)/100;
+  const dasPago=Object.values(fiscal().das||{}).filter(d=>d&&d.st==='pago'&&String(d.data||'').startsWith(ym)).reduce((a,d)=>a+num(d.valor),0);
+  const feito={imp:Math.round((dasPago+soma(l=>l.tipo==='s'&&l.cat==='impostos'))*100)/100,poup:soma(l=>l.cat==='poupanca'),diz:soma(l=>l.cat==='dizimo'),pl:soma(l=>l.tipo==='r')};
+  return{tot,its:its.sort((a,b)=>String(b.data).localeCompare(String(a.data))),feito};
+}
+function linhasDiv(r,R){R=R||divisao();const row=(a,b,cls)=>`<div class="r ${cls||''}"><span>${a}</span><span>${b}</span></div>`;
+  return row('Recebido',brl(r.v))+row(`− Impostos (${fmt(R.imp)}%)`,brl(r.imp))+(R.ing?row('− Ingredientes e embalagem (custo do bolo)',brl(r.ing)):'')
+    +row(`− Poupança (${fmt(R.poup)}%)`,brl(r.poup))+row(`− Dízimo (${fmt(R.diz)}% ${R.dizBase==='bruto'?'do recebido':'do que sobra'})`,brl(r.diz))
+    +row('= Lucro',brl(r.lucro),'total')+row(`Pró-labore da Bia (${fmt(R.pl)}%)`,brl(r.pl))+row(`Empresa (${fmt(100-num(R.pl))}%)`,brl(r.emp))}
+function divisaoHTML(ym){
+  const R=divisao(),{tot,feito,its}=divMes(ym);
+  const falta=(dev,fez)=>Math.max(0,Math.round((dev-fez)*100)/100);
+  const card=(t,dev,fez,verbo,act)=>{const f=falta(dev,fez);return`<div class="divc"><b>${t}</b><span class="muted">${brl(dev)} do mês · ${verbo} ${brl(fez)}</span>${f>0?`<span class="up">Falta ${brl(f)}</span>`:`<span class="down">${dev?'✓ Em dia':'—'}</span>`}${act&&f>0?`<button class="btn" data-divact="${act}" data-divv="${f}" style="min-height:34px">${act==='pl'?'Retirar':act==='diz'?'Entreguei':'Guardei'}</button>`:''}</div>`};
+  return`<div class="section" style="margin-top:4px"><div class="row between"><h2 style="margin:0">Divisão do dinheiro</h2><button class="btn ghost" data-act="divRegras" style="min-height:32px">Porcentagens</button></div>
+    ${its.length?`<div class="calc" style="margin-top:10px">${linhasDiv(tot,R)}</div>
+    <div class="divg">${card('Pró-labore da Bia',tot.pl,feito.pl,'já tirou','pl')}${card('Poupança',tot.poup,feito.poup,'guardado','poup')}${card('Dízimo',tot.diz,feito.diz,'entregue','diz')}${card('Impostos',tot.imp,feito.imp,'pago',null)}</div>
+    <small class="muted">A parte da empresa (${brl(tot.emp)}) fica no caixa para comprar ingredientes, pagar contas e guardar para os meses fracos. ${R.ing?'O custo dos ingredientes vem do cálculo de cada pedido.':''}</small>
+    <button class="btn ghost block" data-act="divPedidos" style="margin-top:6px">Ver pedido por pedido</button>`
+    :'<p class="muted" style="margin:8px 0 0">Quando a Bia registrar os pagamentos dos pedidos deste mês, aqui aparece quanto vai para impostos, poupança, dízimo, pró-labore e empresa.</p>'}</div>`;
+}
+function divRegras(){
+  const R=divisao();
+  const sh=openSheet('Divisão do dinheiro',`<form class="f">
+    <p class="muted" style="margin:0">Cada pagamento recebido é dividido nesta ordem. Mude as porcentagens quando quiser.</p>
+    <div class="grid2">
+      <div class="field"><label for="dvImp">Impostos (%)</label><input id="dvImp" name="imp" inputmode="decimal" value="${inVal(R.imp)}"><small>do valor recebido</small></div>
+      <div class="field"><label for="dvPoup">Poupança (%)</label><input id="dvPoup" name="poup" inputmode="decimal" value="${inVal(R.poup)}"><small>do que sobra depois dos impostos e ingredientes</small></div>
+      <div class="field"><label for="dvDiz">Dízimo (%)</label><input id="dvDiz" name="diz" inputmode="decimal" value="${inVal(R.diz)}"><small>0 para não separar</small></div>
+      <div class="field"><label for="dvPl">Pró-labore da Bia (% do lucro)</label><input id="dvPl" name="pl" inputmode="decimal" value="${inVal(R.pl)}"><small>o resto fica para a empresa</small></div>
+    </div>
+    <div class="field"><span class="lbl">Dízimo calculado sobre</span><div class="pills" data-dzb><button type="button" class="pill" data-v="lucro" aria-pressed="${R.dizBase!=='bruto'}">O que sobra</button><button type="button" class="pill" data-v="bruto" aria-pressed="${R.dizBase==='bruto'}">O valor recebido</button></div></div>
+    <label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" name="ing" ${R.ing?'checked':''}><span><b>Descontar o custo dos ingredientes e da embalagem</b><br><small class="muted">Usa o custo calculado em cada pedido (massas, recheios e embalagem cadastrados).</small></span></label>
+    <div class="calc" data-dvex></div>
+    <div class="actions"><button class="btn primary" type="submit">Salvar</button></div></form>`);
+  const f=sh.querySelector('form');let base=R.dizBase==='bruto'?'bruto':'lucro';
+  const ler=()=>({imp:num(f.imp.value),poup:num(f.poup.value),diz:num(f.diz.value),pl:Math.min(100,num(f.pl.value)),dizBase:base,ing:f.ing.checked});
+  const ex=()=>{const old=S.cfg.divisao;S.cfg.divisao=ler();const r=divPgto(null,100);S.cfg.divisao=old;sh.querySelector('[data-dvex]').innerHTML='<small class="muted">Exemplo com R$ 100 recebidos (sem ingredientes):</small>'+linhasDiv(r,ler())};
+  sh.querySelector('[data-dzb]').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;base=b.dataset.v;sh.querySelectorAll('[data-dzb] [data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));ex()});
+  f.addEventListener('input',ex);f.addEventListener('change',ex);ex();
+  f.addEventListener('submit',e=>{e.preventDefault();saveCfg({divisao:ler()});closeSheet();toast('Porcentagens salvas')});
+}
+function divPedidos(ym){
+  const {its}=divMes(ym),R=divisao();
+  openSheet('Pedido por pedido',`<div class="stack">${its.length?its.map(x=>`<details class="calc" style="align-items:stretch"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px"><span><b>${esc(x.nome)}</b><br><small class="muted">${esc(x.rot)} · ${fmtData(x.data)}</small></span><span style="text-align:right"><b>${brl(x.r.v)}</b><br><small class="muted">Bia ${brl(x.r.pl)}</small></span></summary>${linhasDiv(x.r,R)}</details>`).join(''):'<p class="muted">Nenhum pagamento neste mês.</p>'}</div>`);
+}
+
 const ehSaida=m=>m.tipo==='s'||m.tipo==='r';
 function vFinanceiro(){
   const t=today();if(!fin.ano){fin.ano=t.getFullYear();fin.mes=t.getMonth()}
   const mesIso=`${fin.ano}-${pad(fin.mes+1)}`;
   const ms=movimentos().filter(m=>m.data.startsWith(mesIso));
-  const ent=ms.filter(m=>m.tipo==='e').reduce((s,m)=>s+m.valor,0),des=ms.filter(m=>m.tipo==='s').reduce((s,m)=>s+m.valor,0),ret=ms.filter(m=>m.tipo==='r').reduce((s,m)=>s+m.valor,0);
-  const saldoM=ent-des-ret;
+  const sep=m=>m.cat==='poupanca'||m.cat==='dizimo';
+  const ent=ms.filter(m=>m.tipo==='e').reduce((s,m)=>s+m.valor,0),des=ms.filter(m=>m.tipo==='s'&&!sep(m)).reduce((s,m)=>s+m.valor,0),ret=ms.filter(m=>m.tipo==='r').reduce((s,m)=>s+m.valor,0),sepV=ms.filter(m=>m.tipo==='s'&&sep(m)).reduce((s,m)=>s+m.valor,0);
+  const saldoM=ent-des-ret-sepV;
   const porCat={};ms.filter(ehSaida).forEach(m=>{porCat[m.cat]=(porCat[m.cat]||0)+m.valor});const cats=Object.entries(porCat).sort((a,b)=>b[1]-a[1]);const maxC=cats.length?cats[0][1]:1;
   const vis=ms.filter(m=>fin.filtro==='tudo'||(fin.filtro==='e'?m.tipo==='e':ehSaida(m)));
   const grupos={};vis.forEach(m=>{(grupos[m.data]=grupos[m.data]||[]).push(m)});
@@ -1853,7 +1927,8 @@ function vFinanceiro(){
   return`<header class="top"><div><div class="eyebrow">Entradas e saídas</div><h1>Financeiro</h1></div></header>
   <div class="agnav"><button class="btn ghost" data-finmes="-1" aria-label="Mês anterior">‹</button><b>${MES[fin.mes].charAt(0).toUpperCase()+MES[fin.mes].slice(1)} ${fin.ano}</b><button class="btn ghost" data-finmes="1" aria-label="Próximo mês">›</button></div>
   <div class="stats"><div class="stat"><b class="down">${brl(ent)}</b><span>entrou</span></div><div class="stat"><b class="up">${brl(des)}</b><span>despesas</span></div><div class="stat"><b class="${saldoM<0?'up':''}">${brl(saldoM)}</b><span>sobrou no mês</span></div></div>
-  <div class="row between muted" style="font-size:.88rem;margin:8px 0 12px;flex-wrap:wrap;gap:6px"><span>Retiradas (pró-labore): <b>${brl(ret)}</b></span><span>A receber dos pedidos: <b>${brl(receber)}</b></span></div>
+  <div class="row between muted" style="font-size:.88rem;margin:8px 0 12px;flex-wrap:wrap;gap:6px"><span>Retiradas (pró-labore): <b>${brl(ret)}</b></span>${sepV?`<span>Poupança e dízimo: <b>${brl(sepV)}</b></span>`:''}<span>A receber dos pedidos: <b>${brl(receber)}</b></span></div>
+  ${divisaoHTML(mesIso)}
   <div class="grid3" style="margin-bottom:14px"><button class="btn" data-fin="e">+ Entrada</button><button class="btn primary" data-fin="s">+ Despesa</button><button class="btn" data-fin="r">Retirada</button></div>
   ${cats.length?`<div class="section" style="margin-top:0"><h2>Para onde foi o dinheiro</h2><div class="stack" style="gap:8px">${cats.map(([k,v])=>`<div><div class="row between" style="font-size:.88rem"><span>${esc((FIN_CATS[k]||[])[0]||'Outras')}</span><b>${brl(v)}</b></div><div class="bar" style="margin-top:3px"><i style="animation:none;width:${Math.max(3,Math.round(v/maxC*100))}%"></i></div></div>`).join('')}</div></div>`:''}
   <div class="section"><div class="row between" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Movimentos</h2><button class="btn ghost" data-act="finCsv" style="min-height:32px">Planilha</button></div>
@@ -1862,8 +1937,8 @@ function vFinanceiro(){
       :'<div class="empty"><strong>Nada neste mês</strong>Os pagamentos registrados nos pedidos entram aqui sozinhos. Lance as despesas com “+ Despesa”.</div>'}
   </div>`;
 }
-function formLanc(id,tipo0){
-  const l=id?S.lan[id]:{tipo:tipo0||'s',valor:'',data:isoD(new Date()),desc:'',cat:tipo0==='e'?'outras_e':tipo0==='r'?'prolabore':'',forma:'pix',fotos:[]};
+function formLanc(id,tipo0,pre){
+  const l=id?S.lan[id]:Object.assign({tipo:tipo0||'s',valor:'',data:isoD(new Date()),desc:'',cat:tipo0==='e'?'outras_e':tipo0==='r'?'prolabore':'',forma:'pix',fotos:[]},pre||{});
   let tipo=l.tipo,forma=l.forma||'pix',fotos=(l.fotos||[]).slice(),enviando=0;
   const catsDe=t=>Object.entries(FIN_CATS).filter(([,v])=>t==='r'?v[1]==='r':v[1]===t);
   const sh=openSheet(id?'Lançamento':'Novo lançamento',`<form class="f">
@@ -2159,7 +2234,7 @@ function formPagamento(id,onSaved){
   </form>`,2);
   const f=sh.querySelector('form');let forma='pix';
   const res=()=>{const val=num(f.valor.value),rest=Math.max(0,Math.round((v-pago-val)*100)/100);
-    sh.querySelector('[data-res]').innerHTML=val?(rest>0?`Depois deste pagamento, falta <b>${brl(rest)}</b>.`:'Com este pagamento, o pedido fica <b>quitado</b>.')+(p.status==='orcamento'?' O pedido passa para <b>Confirmado</b>.':''):'Informe o valor recebido.'};
+    sh.querySelector('[data-res]').innerHTML=val?(rest>0?`Depois deste pagamento, falta <b>${brl(rest)}</b>.`:'Com este pagamento, o pedido fica <b>quitado</b>.')+(p.status==='orcamento'?' O pedido passa para <b>Confirmado</b>.':'')+(val?`<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Como este dinheiro se divide</summary><div class="calc" style="margin-top:6px">${linhasDiv(divPgto(p,val))}</div></details>`:''):'Informe o valor recebido.'};
   sh.querySelector('[data-tipo]').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;tipo=b.dataset.t;sh.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b));f.valor.value=inVal(valorDe(tipo));res()});
   sh.querySelector('[data-forma]').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;forma=b.dataset.f;sh.querySelectorAll('[data-f]').forEach(x=>x.setAttribute('aria-pressed',x===b));sh.querySelector('[data-parc]').hidden=forma!=='credito'});
   f.addEventListener('input',res);res();
@@ -3028,7 +3103,11 @@ async function imagemPronta(cv,filename){
 
 /* ---------- eventos globais ---------- */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-lixrest],[data-lixdel],[data-agdia],[data-agmes],[data-agnovo],[data-finmes],[data-fin],[data-finfil],[data-mov],[data-daspaguei],[data-dasdesf],[data-fxlink],[data-galfoto],[data-galcat],[data-act],[data-ped],[data-rec],[data-ing],[data-filtro],[data-seg],[data-comp],[data-card],[data-cat],[data-tam],[data-segc],[data-goto]');if(!t)return;
+  const t=e.target.closest('[data-divact],[data-lixrest],[data-lixdel],[data-agdia],[data-agmes],[data-agnovo],[data-finmes],[data-fin],[data-finfil],[data-mov],[data-daspaguei],[data-dasdesf],[data-fxlink],[data-galfoto],[data-galcat],[data-act],[data-ped],[data-rec],[data-ing],[data-filtro],[data-seg],[data-comp],[data-card],[data-cat],[data-tam],[data-segc],[data-goto]');if(!t)return;
+  if(t.dataset.divact){const k=t.dataset.divact,v=num(t.dataset.divv),ym=`${fin.ano}-${pad(fin.mes+1)}`,mn=MES[fin.mes];
+    if(k==='pl')return formLanc(null,'r',{valor:v,desc:`Pró-labore de ${mn}`,cat:'prolabore'});
+    if(k==='poup')return formLanc(null,'s',{valor:v,desc:`Poupança de ${mn}`,cat:'poupanca',forma:'transferencia'});
+    if(k==='diz')return formLanc(null,'s',{valor:v,desc:`Dízimo de ${mn}`,cat:'dizimo'});return}
   if(t.dataset.lixrest)return restaurar(t.dataset.lixrest);
   if(t.dataset.lixdel){armDelete(t,()=>{apagarDeVez(t.dataset.lixdel);toast('Excluído de vez')});return}
   if(t.dataset.agdia){ag.dia=t.dataset.agdia;return render()}
@@ -3061,6 +3140,8 @@ document.addEventListener('click',e=>{
   if(a==='rascDescartar'){limparRascunho();return render()}
   if(a==='opCartao')return escolherOperadora();
   if(a==='finCsv')return finCsv();
+  if(a==='divRegras')return divRegras();
+  if(a==='divPedidos')return divPedidos(`${fin.ano}-${pad(fin.mes+1)}`);
   if(a==='lixEsvaziar'){armDelete(t,()=>{Object.keys(S.lix||{}).forEach(apagarDeVez);toast('Lixeira esvaziada')});return}
   if(a==='fxConsultar')return consultarCnpj();
   if(a==='fxCopiar')return copiarCnpj();

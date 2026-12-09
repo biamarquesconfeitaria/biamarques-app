@@ -174,3 +174,11 @@ Sirva a pasta com qualquer servidor estático (ex.: `npx serve .`). Para trazer 
 
 - No pedido, "Como o cliente vai pagar?": Sinal de N% (padrão, `cfg.sinalPct`) ou À vista (valor total). Grava `p.cobranca: 'vista'` (sem campo = sinal). `aVista`, `valorEntrada`, `rotEntrada`.
 - À vista muda: o Pix do orçamento/link (`opcoesPix` só oferece o total, rótulo "Pagamento à vista"), a linha de pagamento no PDF/imagem e na página do link, o texto do WhatsApp ("Pagamento à vista: R$ … para confirmar o pedido"), o valor copiado no "Criar link" do cartão e o padrão de "Registrar pagamento" (Valor total).
+
+## Divisão do dinheiro (como no app da DaylinTech)
+
+- `cfg.divisao` (`divisao()`: imp 3, poup 10, diz 10, dizBase 'lucro'|'bruto', ing true, pl 50). Financeiro → "Porcentagens" (`divRegras`, com exemplo de R$ 100).
+- `divPgto(p, valor)`, na ordem: recebido − impostos (% do recebido) − ingredientes e embalagem (`custoBoloPed`: ing+ind+emb do `calcPedido`, proporcional ao valor pago; desliga com `ing:false`) = margem − poupança (% da margem) − dízimo (% do que sobra, ou do recebido) = lucro → pró-labore da Bia (pl%) e empresa (o resto). `linhasDiv` mostra a conta.
+- `divMes(ym)`: soma os pagamentos dos pedidos e as entradas lançadas do mês; "feito" = impostos pagos (DAS + lançamentos cat `impostos`), poupança guardada (cat `poupanca`), dízimo entregue (cat `dizimo`) e retiradas (tipo `r`).
+- Quadro "Divisão do dinheiro" no topo do Financeiro (`divisaoHTML`): conta do mês, cartões Pró-labore / Poupança / Dízimo / Impostos com "do mês · feito · falta" e botões Retirar / Guardei / Entreguei (`data-divact`, abrem `formLanc(null, tipo, pre)` já preenchido), "Ver pedido por pedido" (`divPedidos`). Registrar pagamento mostra "Como este dinheiro se divide".
+- Poupança e dízimo lançados não contam como despesa no mês (aparecem à parte em "Poupança e dízimo").
