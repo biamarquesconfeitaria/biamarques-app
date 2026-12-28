@@ -182,3 +182,9 @@ Sirva a pasta com qualquer servidor estático (ex.: `npx serve .`). Para trazer 
 - `divMes(ym)`: soma os pagamentos dos pedidos e as entradas lançadas do mês; "feito" = impostos pagos (DAS + lançamentos cat `impostos`), poupança guardada (cat `poupanca`), dízimo entregue (cat `dizimo`) e retiradas (tipo `r`).
 - Quadro "Divisão do dinheiro" no topo do Financeiro (`divisaoHTML`): conta do mês, cartões Pró-labore / Poupança / Dízimo / Impostos com "do mês · feito · falta" e botões Retirar / Guardei / Entreguei (`data-divact`, abrem `formLanc(null, tipo, pre)` já preenchido), "Ver pedido por pedido" (`divPedidos`). Registrar pagamento mostra "Como este dinheiro se divide".
 - Poupança e dízimo lançados não contam como despesa no mês (aparecem à parte em "Poupança e dízimo").
+
+## Política de cancelamento
+
+- Ajustes: "Cancelamento: devolve o sinal até quantos dias antes?" (`cfg.cancelDias`, padrão 5, `cancelDias()`) e "Política de cancelamento" (`cfg.cancelamento`; em branco usa `CANCEL_PADRAO(dias)`: com N dias ou mais devolve o valor pago; com menos, o sinal não é devolvido nem vira vale). `cancelLista()` dá as linhas.
+- Aparece no orçamento PDF/imagem (quadro tracejado "Política de cancelamento", só em pedido ativo e não pronto), na mensagem do WhatsApp (*Cancelamento*), na página do link (`dados.cancel`; o aceite diz "Li o orçamento, as informações importantes e a política de cancelamento e aceito"), no recibo do sinal (texto e imagem, quando falta pagar) e no cardápio (junto das informações importantes; no de corte, no quadro de pagamento).
+- Pedido mudado para Cancelado com sinal: `avisosPedido` diz se, pela política, devolve (e lembra de "Desfazer este pagamento") ou fica com o sinal, pelos dias até a data do bolo.
